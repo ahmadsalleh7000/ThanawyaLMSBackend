@@ -86,10 +86,12 @@ class ReleaseReadinessService
                 $this->administratorReady(),
                 'Provision an active super administrator or configure ADMIN_NAME, ADMIN_EMAIL and ADMIN_PASSWORD (at least 12 characters, at most 72 bytes).',
             ),
+            // A backup on the server's own disk is lost together with the database it protects.
             'backup_disk' => $this->result(
                 filled(config('deployment.backup_disk'))
-                    && array_key_exists(config('deployment.backup_disk'), config('filesystems.disks', [])),
-                'Configure a valid backup storage disk.',
+                    && array_key_exists(config('deployment.backup_disk'), config('filesystems.disks', []))
+                    && config('filesystems.disks.'.config('deployment.backup_disk').'.driver') !== 'local',
+                'Store backups off this server: set BACKUP_DISK to a remote disk such as s3.',
             ),
         ];
     }

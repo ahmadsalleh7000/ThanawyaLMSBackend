@@ -13,6 +13,21 @@ class ReleaseReadinessTest extends TestCase
 
     public function test_release_check_accepts_complete_production_configuration(): void
     {
+        $this->configureProduction();
+
+        $this->artisan('ops:release-check')->assertSuccessful();
+    }
+
+    public function test_release_check_rejects_backups_on_the_same_server(): void
+    {
+        $this->configureProduction();
+        config(['deployment.backup_disk' => 'local']);
+
+        $this->artisan('ops:release-check')->assertFailed();
+    }
+
+    private function configureProduction(): void
+    {
         app()->detectEnvironment(fn () => 'production');
         config([
             'app.debug' => false,
@@ -36,7 +51,5 @@ class ReleaseReadinessTest extends TestCase
             'payments.provider' => 'manual_transfer',
             'payments.manual_transfer.channels.instapay.destination' => 'ahmed@instapay',
         ]);
-
-        $this->artisan('ops:release-check')->assertSuccessful();
     }
 }
