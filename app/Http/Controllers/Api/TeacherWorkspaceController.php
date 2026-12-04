@@ -19,6 +19,7 @@ use App\Models\TeacherCourseAssignment;
 use App\Models\User;
 use App\Services\AssignmentWorkflowService;
 use App\Services\AuditService;
+use App\Services\ExamGradingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -195,7 +196,7 @@ class TeacherWorkspaceController extends Controller
 
         return response()->json(['data' => ['questions' => $questions->map(function (AssessmentQuestion $question) use ($attempts): array {
             $responses = $attempts->map(fn (AssessmentAttempt $attempt) => $this->answerForQuestion($attempt, $question))->filter(fn ($answer) => $answer !== null);
-            $incorrect = $attempts->filter(fn (AssessmentAttempt $attempt) => ! $this->answerIsCorrect($question, $this->answerForQuestion($attempt, $question)));
+            $incorrect = $attempts->filter(fn (AssessmentAttempt $attempt) => ! app(ExamGradingService::class)->answerIsCorrect($question, $this->answerForQuestion($attempt, $question)));
             $wrongCounts = [];
             if (in_array($question->type, [null, 'multiple_choice', 'single_choice'], true)) {
                 foreach ($responses as $answer) {
@@ -526,35 +527,8 @@ class TeacherWorkspaceController extends Controller
         );
     }
 
-    private function answerIsCorrect(AssessmentQuestion $question, mixed $answer): bool
-    {
-        if ($question->type === 'multiple_select') {
-            if (! is_array($answer)) {
-                return false;
-            }
-            $expected = array_map('intval', $question->correct_options ?? []);
-            $answer = array_map('intval', $answer);
-            sort($expected);
-            sort($answer);
-
-            return $answer === $expected;
-        }
-
-        if (in_array($question->type, ['short_answer', 'fill_in_blank'], true)) {
-            return is_string($answer)
-                && $this->normalizeTextAnswer($answer) === $this->normalizeTextAnswer((string) $question->correct_answer);
-        }
-
-        return $answer !== null && (int) $answer === (int) $question->correct_option;
-    }
-
     private function answerForQuestion(AssessmentAttempt $attempt, AssessmentQuestion $question): mixed
     {
         return collect($attempt->answers ?? [])->get((string) $question->getKey());
-    }
-
-    private function normalizeTextAnswer(string $answer): string
-    {
-        return mb_strtolower((string) preg_replace('/\s+/u', ' ', trim($answer)));
     }
 }
