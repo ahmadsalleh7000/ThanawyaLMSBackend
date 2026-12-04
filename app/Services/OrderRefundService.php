@@ -67,11 +67,13 @@ class OrderRefundService
         if (! $order->provider_payment_id) {
             throw ValidationException::withMessages(['refund' => 'The Stripe payment reference is missing.']);
         }
-        $refund = $this->stripe()->asForm()->post('/refunds', [
+        // The idempotency key makes a double click or a retry return the same refund, never a second one.
+        $refund = $this->stripe()->asForm()->withHeaders(['Idempotency-Key' => 'refund-'.$order->public_id])->post('/refunds', [
             'payment_intent' => $order->provider_payment_id,
             'metadata[order_id]' => $order->public_id,
         ])->throw()->json();
-        if (($refund['status'] ?? null) !== 'succeeded' || empty($refund['id'])) {
+        // Stripe answers "pending" for refunds that are accepted but still settling; the money is on its way back.
+        if (! in_array($refund['status'] ?? null, ['succeeded', 'pending'], true) || empty($refund['id'])) {
             throw ValidationException::withMessages(['refund' => 'Stripe has not confirmed the refund.']);
         }
 

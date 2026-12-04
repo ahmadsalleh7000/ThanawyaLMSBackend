@@ -32,6 +32,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -476,6 +477,23 @@ class AdminPortalTest extends TestCase
         $this->assertDatabaseHas('enrollment_events', ['action' => 'cancelled']);
         $this->assertDatabaseHas('audit_logs', ['action' => 'order.refunded']);
         $this->assertDatabaseHas('user_notifications', ['user_id' => $student->id, 'title' => 'Payment refunded']);
+    }
+
+    public function test_pending_stripe_refund_completes_the_refund_and_sends_an_idempotency_key(): void
+    {
+        config(['payments.stripe.secret' => 'sk_test_example', 'payments.stripe.api_url' => 'https://stripe.test/v1']);
+        Http::fake(['*' => Http::response(['id' => 're_pending_1', 'status' => 'pending'])]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $student = User::factory()->create(['role' => 'student']);
+        $course = Course::factory()->create();
+        $student->enrollments()->create(['course_id' => $course->id, 'enrolled_at' => now()]);
+        $order = $this->completedOrder($student, $course);
+        $order->update(['payment_provider' => 'stripe', 'provider_payment_id' => 'pi_refund_1']);
+
+        $this->actingAs($admin)->post(route('admin.orders.refund', $order), ['reason' => 'طلب الطالب استرداد المبلغ بالكامل.'])->assertRedirect();
+
+        $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 'refunded', 'refund_provider_id' => 're_pending_1']);
+        Http::assertSent(fn ($request) => $request->hasHeader('Idempotency-Key', 'refund-'.$order->public_id));
     }
 
     public function test_refund_preserves_access_when_another_completed_order_exists(): void
