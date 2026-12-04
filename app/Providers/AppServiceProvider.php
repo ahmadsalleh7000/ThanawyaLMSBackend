@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Contracts\GuardianInvitationTransport;
 use App\Services\ConfiguredGuardianInvitationTransport;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
@@ -24,6 +25,8 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        TrustProxies::at(config('security.trusted_proxies', []));
+
         View::composer('admin.layout', function ($view): void {
             $admin = auth()->user();
             $view->with([
