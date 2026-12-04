@@ -55,7 +55,8 @@ use Illuminate\Support\Facades\Route;
 Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
 Route::post('/auth/register/validate-field', [AuthController::class, 'validateRegistrationField'])->middleware('throttle:30,1');
 Route::post('/auth/register/promo-code', [AuthController::class, 'quoteRegistrationPromo'])->middleware('throttle:20,1');
-Route::get('/auth/registration-options', RegistrationOptionsController::class)->middleware('throttle:30,1');
+// The home page shows these plans to every visitor; a school lab shares one IP.
+Route::get('/auth/registration-options', RegistrationOptionsController::class)->middleware('throttle:120,1');
 Route::get('/auth/guardian-invitations/{token}', [GuardianInvitationController::class, 'show'])->middleware('throttle:20,1');
 Route::post('/auth/guardian-invitations/{token}/accept', [GuardianInvitationController::class, 'accept'])->middleware('throttle:5,10');
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');

@@ -37,4 +37,12 @@ class RateLimitTest extends TestCase
             $login("student{$student}@example.com")->assertUnprocessable();
         }
     }
+
+    public function test_a_class_behind_one_ip_can_all_see_the_plans(): void
+    {
+        // Thirty students opening the home page (plans) and sign-up (plans again) in one minute.
+        for ($i = 0; $i < 60; $i++) {
+            $this->getJson('/api/auth/registration-options')->assertOk();
+        }
+    }
 }
