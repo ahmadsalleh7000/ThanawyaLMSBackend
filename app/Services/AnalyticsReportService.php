@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class AnalyticsReportService
 {
@@ -19,41 +20,55 @@ class AnalyticsReportService
     {
         $end = CarbonImmutable::now()->endOfDay();
         $start = $end->subDays($days - 1)->startOfDay();
-        $enrollments = Enrollment::whereBetween('enrolled_at', [$start, $end])->get(['course_id', 'user_id', 'enrolled_at']);
-        $payments = Order::where('status', 'completed')->whereBetween('paid_at', [$start, $end])->get(['amount', 'paid_at']);
-        $completions = LessonCompletion::whereBetween('completed_at', [$start, $end])->get(['user_id', 'completed_at']);
-        $attempts = AssessmentAttempt::whereBetween('submitted_at', [$start, $end])->get(['user_id', 'score', 'passed', 'submitted_at']);
-        $certificates = Certificate::whereBetween('issued_at', [$start, $end])->get(['issued_at']);
-        $students = User::students()->whereBetween('created_at', [$start, $end])->get(['created_at']);
-        $activeLearners = $completions->pluck('user_id')->merge($attempts->pluck('user_id'))->unique()->count();
-        $passed = $attempts->where('passed', true)->count();
+        // Counted in SQL: loading every row of a 365-day period into PHP ran out of memory.
+        $period = fn ($query, string $column) => $query->whereBetween($column, [$start, $end]);
+        $enrollments = $period(Enrollment::query(), 'enrolled_at')->count();
+        $completions = $period(LessonCompletion::query(), 'completed_at')->count();
+        $attempts = $period(AssessmentAttempt::query(), 'submitted_at')->toBase()
+            ->selectRaw('COUNT(*) as total, AVG(score) as average, SUM(CASE WHEN passed THEN 1 ELSE 0 END) as passed')->first();
+        $certificates = $period(Certificate::query(), 'issued_at')->count();
+        $paid = $period(Order::where('status', 'completed'), 'paid_at');
+        $activeLearners = DB::query()->fromSub(
+            $period(LessonCompletion::query(), 'completed_at')->select('user_id')->toBase()
+                ->union($period(AssessmentAttempt::query(), 'submitted_at')->select('user_id')->toBase()),
+            'learners',
+        )->count();
+        $total = (int) $attempts->total;
 
         return [
             'period' => ['days' => $days, 'start' => $start, 'end' => $end],
             'metrics' => [
-                'newStudents' => $students->count(),
-                'enrollments' => $enrollments->count(),
-                'revenue' => (float) $payments->sum('amount'),
+                'newStudents' => $period(User::students(), 'created_at')->count(),
+                'enrollments' => $enrollments,
+                'revenue' => (float) (clone $paid)->sum('amount'),
                 'activeLearners' => $activeLearners,
-                'lessonCompletions' => $completions->count(),
-                'assessmentAttempts' => $attempts->count(),
-                'averageScore' => $attempts->isEmpty() ? 0 : round((float) $attempts->avg('score'), 1),
-                'passRate' => $attempts->isEmpty() ? 0 : round(($passed / $attempts->count()) * 100, 1),
-                'certificates' => $certificates->count(),
-                'certificateRate' => $enrollments->isEmpty() ? 0 : min(100, round(($certificates->count() / $enrollments->count()) * 100, 1)),
+                'lessonCompletions' => $completions,
+                'assessmentAttempts' => $total,
+                'averageScore' => $total ? round((float) $attempts->average, 1) : 0,
+                'passRate' => $total ? round(((int) $attempts->passed / $total) * 100, 1) : 0,
+                'certificates' => $certificates,
+                'certificateRate' => $enrollments ? min(100, round(($certificates / $enrollments) * 100, 1)) : 0,
             ],
-            'trend' => $this->trend($start, $end, $enrollments, $payments, $completions),
+            'trend' => $this->trend(
+                $start,
+                $end,
+                $this->perDay($period(Enrollment::query(), 'enrolled_at'), 'enrolled_at', 'COUNT(*)'),
+                $this->perDay($paid, 'paid_at', 'SUM(amount)'),
+                $this->perDay($period(LessonCompletion::query(), 'completed_at'), 'completed_at', 'COUNT(*)'),
+            ),
             'topCourses' => Course::query()->withCount(['enrollments' => fn ($query) => $query->whereBetween('enrolled_at', [$start, $end])])->orderByDesc('enrollments_count')->limit(6)->get(['id', 'title', 'title_en']),
             'lowEngagementLessons' => Lesson::query()->with('course:id,title')->withCount(['completions' => fn ($query) => $query->whereBetween('completed_at', [$start, $end])])->whereHas('course', fn ($query) => $query->notArchived())->orderBy('completions_count')->orderBy('position')->limit(6)->get(),
         ];
     }
 
-    private function trend(CarbonImmutable $start, CarbonImmutable $end, Collection $enrollments, Collection $payments, Collection $completions): Collection
+    /** Date (Y-m-d) => value, computed by the database. */
+    private function perDay($query, string $column, string $aggregate): Collection
     {
-        $enrollmentsByDay = $enrollments->countBy(fn ($item) => $item->enrolled_at->toDateString());
-        $paymentsByDay = $payments->groupBy(fn ($item) => $item->paid_at->toDateString())
-            ->map(fn (Collection $orders): float => (float) $orders->sum('amount'));
-        $completionsByDay = $completions->countBy(fn ($item) => $item->completed_at->toDateString());
+        return $query->toBase()->selectRaw("DATE({$column}) as day, {$aggregate} as value")->groupBy('day')->pluck('value', 'day');
+    }
+
+    private function trend(CarbonImmutable $start, CarbonImmutable $end, Collection $enrollmentsByDay, Collection $paymentsByDay, Collection $completionsByDay): Collection
+    {
         $maximum = 0;
         $points = collect();
 

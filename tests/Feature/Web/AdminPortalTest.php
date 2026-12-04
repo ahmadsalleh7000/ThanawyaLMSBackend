@@ -28,6 +28,7 @@ use App\Models\Training;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\UserNotification;
+use App\Services\AnalyticsReportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -580,6 +581,35 @@ class AdminPortalTest extends TestCase
             ->assertSee('دورة التحليلات')
             ->assertSee('500')
             ->assertSee('80%');
+    }
+
+    public function test_analytics_totals_and_daily_trend_are_counted_by_the_database(): void
+    {
+        $this->travelTo(now()->setTime(12, 0));
+        $students = User::factory()->count(3)->create(['role' => 'student']);
+        $course = Course::factory()->create();
+        $lesson = $course->lessons()->create(['slug' => 'trend-lesson', 'title' => 'درس', 'title_en' => 'Lesson', 'duration_minutes' => 10, 'position' => 1]);
+        $assessment = $course->assessment()->create(['duration_minutes' => 15, 'passing_score' => 70, 'is_published' => true]);
+        foreach ($students as $i => $student) {
+            Enrollment::create(['user_id' => $student->id, 'course_id' => $course->id, 'enrolled_at' => now()->subDays($i)]);
+            AssessmentAttempt::create(['assessment_id' => $assessment->id, 'user_id' => $student->id, 'answers' => [], 'score' => [90, 60, 75][$i], 'passed' => $i !== 1, 'submitted_at' => now()]);
+        }
+        LessonCompletion::create(['user_id' => $students[0]->id, 'lesson_id' => $lesson->id, 'completed_at' => now()]);
+        $this->completedOrder($students[0], $course);
+        $this->completedOrder($students[1], $course)->update(['paid_at' => now()->subDay()]);
+        Enrollment::create(['user_id' => User::factory()->create(['role' => 'student'])->id, 'course_id' => $course->id, 'enrolled_at' => now()->subDays(40)]);
+
+        $report = app(AnalyticsReportService::class)->generate(30);
+
+        $this->assertSame(3, $report['metrics']['enrollments']);
+        $this->assertSame(1000.0, $report['metrics']['revenue']);
+        $this->assertSame(3, $report['metrics']['activeLearners']);
+        $this->assertSame(75.0, $report['metrics']['averageScore']);
+        $this->assertSame(66.7, $report['metrics']['passRate']);
+        $trend = $report['trend']->keyBy(fn ($point) => $point['date']->toDateString());
+        $this->assertSame(1, $trend[now()->toDateString()]['enrollments']);
+        $this->assertSame(500.0, $trend[now()->subDay()->toDateString()]['revenue']);
+        $this->assertSame(1, $trend[now()->toDateString()]['completions']);
     }
 
     public function test_admin_can_export_analytics_and_students_cannot_access_reports(): void
