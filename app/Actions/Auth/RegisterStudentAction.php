@@ -112,9 +112,7 @@ class RegisterStudentAction
                 }
 
                 if ($submission) {
-                    User::where('role', User::ROLE_ADMIN)->where(function ($query): void {
-                        $query->whereNull('admin_role')->orWhere('admin_role', 'finance_manager');
-                    })->each(fn (User $admin) => $admin->userNotifications()->create([
+                    User::adminsWithPermission('payments.review')->each(fn (User $admin) => $admin->userNotifications()->create([
                         'type' => 'student_registration',
                         'title' => 'New student registration awaiting review',
                         'title_ar' => 'تسجيل طالب جديد بانتظار المراجعة',
@@ -129,9 +127,7 @@ class RegisterStudentAction
 
             if (! $result->paymentSubmission) {
                 $completedOrder = $this->payments->complete($result->order, 'full-discount-promo', ['source' => 'registration_promo_code']);
-                User::where('role', User::ROLE_ADMIN)->where(function ($query): void {
-                    $query->whereNull('admin_role')->orWhere('admin_role', 'finance_manager');
-                })->each(fn (User $admin) => $admin->userNotifications()->create([
+                User::adminsWithPermission('pricing.manage')->each(fn (User $admin) => $admin->userNotifications()->create([
                     'type' => 'student_registration',
                     'title' => 'Student auto-approved by promo code',
                     'title_ar' => 'تم تفعيل طالب تلقائياً بكود خصم',

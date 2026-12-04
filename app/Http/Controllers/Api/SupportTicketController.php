@@ -33,9 +33,7 @@ class SupportTicketController extends Controller
         ]);
         $message = $this->createMessage($ticket, $request, $data['message'], $data['attachment'] ?? null);
 
-        User::where('role', User::ROLE_ADMIN)->where(function ($query) {
-            $query->whereNull('admin_role')->orWhere('admin_role', 'support_agent');
-        })->each(fn (User $admin) => $admin->userNotifications()->create([
+        User::adminsWithPermission('users.manage')->each(fn (User $admin) => $admin->userNotifications()->create([
             'type' => 'support_ticket', 'title' => 'New learner support request', 'title_ar' => 'طلب دعم جديد من متعلم',
             'message' => $ticket->subject, 'message_ar' => $ticket->subject,
             'action_url' => '/admin/support-tickets/'.$ticket->public_id,

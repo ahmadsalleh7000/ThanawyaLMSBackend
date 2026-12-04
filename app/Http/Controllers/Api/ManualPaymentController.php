@@ -87,9 +87,7 @@ class ManualPaymentController extends Controller
 
             throw $exception;
         }
-        User::where('role', User::ROLE_ADMIN)->where(function ($query) {
-            $query->whereNull('admin_role')->orWhere('admin_role', 'finance_manager');
-        })->each(fn ($admin) => $admin->userNotifications()->create([
+        User::adminsWithPermission('payments.review')->each(fn ($admin) => $admin->userNotifications()->create([
             'type' => 'payment_review', 'title' => 'Payment evidence awaiting review', 'title_ar' => 'إثبات دفع بانتظار المراجعة',
             'message' => 'A customer submitted a manual transfer receipt.', 'message_ar' => 'أرسل مستخدم إيصال تحويل يدوي جديد.',
             'action_url' => '/admin/payment-reviews/'.$submission->id,

@@ -8,6 +8,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -80,6 +81,17 @@ class User extends Authenticatable implements MustVerifyEmail
         $permissions = config("admin_roles.roles.{$role}.permissions", []);
 
         return in_array('*', $permissions, true) || $permission === 'admin.access' || in_array($permission, $permissions, true);
+    }
+
+    /**
+     * Admin staff whose role grants the permission, so alerts reach whoever can act on them.
+     * Staff accounts are few, so the role map is applied in PHP.
+     */
+    public static function adminsWithPermission(string $permission): Collection
+    {
+        return static::where('role', self::ROLE_ADMIN)->get()
+            ->filter(fn (self $admin) => $admin->hasAdminPermission($permission))
+            ->values();
     }
 
     public function enrollments(): HasMany

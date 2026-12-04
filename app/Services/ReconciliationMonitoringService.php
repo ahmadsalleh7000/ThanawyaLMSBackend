@@ -78,6 +78,6 @@ class ReconciliationMonitoringService
 
     private function financeAdmins()
     {
-        return User::where('role', User::ROLE_ADMIN)->where(fn ($query) => $query->whereNull('admin_role')->orWhere('admin_role', 'finance_manager'))->get();
+        return User::adminsWithPermission('reconciliation.manage');
     }
 }
