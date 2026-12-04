@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\RegistrationStatus;
+use App\Notifications\QueuedResetPassword;
+use App\Notifications\QueuedVerifyEmail;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -30,6 +32,17 @@ class User extends Authenticatable implements MustVerifyEmail
 
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
+
+    // Queued, in the language of the request that asked for them.
+    public function sendEmailVerificationNotification(): void
+    {
+        $this->notify((new QueuedVerifyEmail)->locale(app()->getLocale()));
+    }
+
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        $this->notify((new QueuedResetPassword($token))->locale(app()->getLocale()));
+    }
 
     public function scopeStudents(Builder $query): Builder
     {

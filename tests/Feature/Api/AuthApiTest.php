@@ -11,7 +11,7 @@ use App\Models\Order;
 use App\Models\PlatformSetting;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
+use App\Notifications\QueuedVerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
@@ -392,7 +392,7 @@ class AuthApiTest extends TestCase
         Sanctum::actingAs($user);
 
         $this->postJson('/api/auth/email/verification-notification')->assertOk();
-        Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentTo($user, QueuedVerifyEmail::class);
     }
 
     private function courseFor(AcademicTerm $term, string $id): Course

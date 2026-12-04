@@ -40,7 +40,8 @@ class OrderPaymentService
                         'registration_rejection_reason' => null,
                     ]);
                     if ($newRegistration) {
-                        event(new Registered($beneficiary));
+                        // After commit: the verification email must not run (or fail) inside this transaction.
+                        DB::afterCommit(fn () => event(new Registered($beneficiary)));
                         $this->guardians->provision($beneficiary);
                     }
                     $this->subscriptions->activateFor($locked);

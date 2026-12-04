@@ -9,11 +9,13 @@ use App\Models\ManualPaymentSubmission;
 use App\Models\PlatformSetting;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
+use App\Notifications\QueuedVerifyEmail;
 use App\Services\GuardianWhatsAppHandoffService;
 use App\Services\ManualPaymentReviewService;
 use App\Services\StudentWhatsAppHandoffService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Notifications\SendQueuedNotifications;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
@@ -96,6 +98,19 @@ class StudentRegistrationTest extends TestCase
         $this->assertDatabaseMissing('notification_deliveries', ['channel' => 'whatsapp']);
         $this->assertDatabaseMissing('notification_deliveries', ['channel' => 'whatsapp_web']);
         Queue::assertNotPushed(SendGuardianWelcomeCredentials::class);
+    }
+
+    public function test_approval_queues_the_verification_email_instead_of_sending_it_inside_the_transaction(): void
+    {
+        Queue::fake();
+        $this->post('/api/auth/register', $this->validPayload(), ['Accept' => 'application/json'])->assertCreated();
+        $submission = ManualPaymentSubmission::firstOrFail();
+
+        app(ManualPaymentReviewService::class)->approve($submission, User::factory()->create(['role' => User::ROLE_ADMIN]), null);
+
+        // A slow or failed mail server can no longer undo the approval: the email waits in the queue.
+        Queue::assertPushed(SendQueuedNotifications::class, fn (SendQueuedNotifications $job) => $job->notification instanceof QueuedVerifyEmail
+            && $job->notifiables->first()->is($submission->user));
     }
 
     public function test_rejection_keeps_the_student_inactive_and_records_the_decision(): void
