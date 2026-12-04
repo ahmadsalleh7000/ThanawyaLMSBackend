@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Cohort;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\StudentContentAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -34,7 +35,7 @@ class AdminCohortController extends Controller
     {
         $data = $request->validate(['student_id' => ['required', 'exists:users,id']]);
         abort_unless(User::whereKey($data['student_id'])->where('role', User::ROLE_STUDENT)->exists(), 422, 'Only students can join a cohort.');
-        abort_unless($cohort->course->enrollments()->active()->where('user_id', $data['student_id'])->exists(), 422, 'The student must be active in the course.');
+        abort_unless(app(StudentContentAccessService::class)->learnersQuery($cohort->course)->whereKey($data['student_id'])->exists(), 422, 'The student must be active in the course.');
         $cohort->students()->syncWithoutDetaching([$data['student_id'] => ['added_by' => $request->user()->id]]);
         $audit->record($request, 'cohort.student_added', $cohort, ['student_id' => $data['student_id']]);
 

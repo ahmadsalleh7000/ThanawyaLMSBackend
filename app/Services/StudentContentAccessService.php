@@ -13,6 +13,20 @@ use Illuminate\Support\Collection;
 
 class StudentContentAccessService
 {
+    /**
+     * The students who can study this course: an active enrollment, or an active subscription
+     * to the term that holds it (subscription students have no enrollment rows).
+     */
+    public function learnersQuery(Course $course): Builder
+    {
+        $subject = $course->isGeneral() ? null : $course->academicSubject;
+        $termId = $subject?->is_active ? $subject->academic_term_id : null;
+
+        return User::students()->where(fn (Builder $learners) => $learners
+            ->whereHas('enrollments', fn (Builder $enrollments) => $enrollments->active()->where('course_id', $course->id))
+            ->when($termId, fn (Builder $query) => $query->orWhereHas('studentSubscriptions', fn (Builder $subscriptions) => $subscriptions->active()->where('academic_term_id', $termId))));
+    }
+
     public function courseIdsFor(User $user): Collection
     {
         if ($user->isAdmin()) {

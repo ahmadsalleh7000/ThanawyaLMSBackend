@@ -41,7 +41,8 @@ class SendEngagementNotifications extends Command
         if (! $preference->learning_reminders || $now->format('H:i') < substr($preference->reminder_time, 0, 5) || $preference->last_learning_reminder_at?->isSameDay($now)) {
             return 0;
         }
-        if (! $student->enrollments()->active()->exists() || $student->lessonCompletions()->whereDate('completed_at', $now->toDateString())->exists()) {
+        $studying = $student->enrollments()->active()->exists() || $student->studentSubscriptions()->active()->exists();
+        if (! $studying || $student->lessonCompletions()->whereDate('completed_at', $now->toDateString())->exists()) {
             return 0;
         }
         $student->userNotifications()->create([

@@ -49,11 +49,14 @@ class AnnouncementDeliveryService
             ->when(in_array($announcement->target_type, ['course', 'grade', 'cohort'], true), fn (Builder $query) => $query->where(fn (Builder $preference) => $preference->whereDoesntHave('notificationPreference')->orWhereHas('notificationPreference', fn (Builder $settings) => $settings->where('course_updates', true))))
             ->when($announcement->target_type === 'students', fn (Builder $query) => $query->students())
             ->when($announcement->target_type === 'parents', fn (Builder $query) => $query->parents())
-            ->when($announcement->target_type === 'course', fn (Builder $query) => $query->whereHas('enrollments', fn (Builder $enrollments) => $enrollments->active()->where('course_id', $announcement->course_id)))
+            ->when($announcement->target_type === 'course', fn (Builder $query) => $announcement->course
+                ? $query->whereIn('users.id', app(StudentContentAccessService::class)->learnersQuery($announcement->course)->select('users.id'))
+                : $query->whereRaw('1 = 0'))
             ->when($announcement->target_type === 'cohort', fn (Builder $query) => $query->whereHas('cohorts', fn (Builder $cohorts) => $cohorts->whereKey($announcement->cohort_id)))
             ->when($announcement->target_type === 'grade', function (Builder $query) use ($announcement): void {
                 $query->where(function (Builder $audience) use ($announcement): void {
                     $audience->whereHas('enrollments', fn (Builder $enrollments) => $enrollments->active()->whereHas('course', fn (Builder $course) => $course->where('grade', $announcement->grade)))
+                        ->orWhereHas('studentSubscriptions', fn (Builder $subscriptions) => $subscriptions->active()->whereHas('term.grade', fn (Builder $grade) => $grade->where('code', $announcement->grade)))
                         ->orWhereHas('linkedStudents', fn (Builder $links) => $links->where('parent_student_links.grade', $announcement->grade));
                 });
             });

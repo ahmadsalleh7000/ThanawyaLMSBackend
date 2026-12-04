@@ -4,13 +4,17 @@ namespace Tests\Feature;
 
 use App\Models\AcademicSubject;
 use App\Models\AcademicTerm;
+use App\Models\Announcement;
 use App\Models\Course;
 use App\Models\StudentSubscription;
 use App\Models\SubscriptionPlan;
+use App\Models\TeacherCourseAssignment;
 use App\Models\Unit;
 use App\Models\User;
+use App\Services\AnnouncementDeliveryService;
 use App\Services\StudentContentAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class AcademicSubscriptionAccessTest extends TestCase
@@ -83,6 +87,35 @@ class AcademicSubscriptionAccessTest extends TestCase
         $course = $this->courseFor($otherTerm, 'forbidden-assessment');
 
         $this->actingAs($student)->getJson('/api/courses/'.$course->id.'/assessment')->assertForbidden();
+    }
+
+    public function test_subscription_students_count_as_learners_for_teachers_and_announcements(): void
+    {
+        // Subscription students have no enrollment rows; teachers and announcements must still reach them.
+        $term = AcademicTerm::active()->whereHas('grade', fn ($query) => $query->where('code', 'grade-1'))->where('code', 'semester-1')->firstOrFail();
+        $otherTerm = AcademicTerm::active()->whereHas('grade', fn ($query) => $query->where('code', 'grade-2'))->where('code', 'semester-1')->firstOrFail();
+        $student = User::factory()->create(['role' => 'student']);
+        StudentSubscription::create(['student_id' => $student->id, 'subscription_plan_id' => SubscriptionPlan::firstOrFail()->id, 'academic_term_id' => $term->id, 'status' => 'active', 'starts_at' => now(), 'ends_at' => now()->addMonth()]);
+        $course = $this->courseFor($term, 'subscribed-course');
+        $otherCourse = $this->courseFor($otherTerm, 'other-term-course');
+        $learners = app(StudentContentAccessService::class);
+        $this->assertTrue($learners->learnersQuery($course)->whereKey($student->id)->exists());
+        $this->assertFalse($learners->learnersQuery($otherCourse)->whereKey($student->id)->exists());
+
+        $teacher = User::factory()->create(['role' => User::ROLE_TEACHER]);
+        TeacherCourseAssignment::create(['teacher_id' => $teacher->id, 'course_id' => $course->id]);
+        Sanctum::actingAs($teacher);
+        $this->getJson("/api/teacher/courses/{$course->id}/gradebook")->assertOk()
+            ->assertJsonPath('data.rows.0.student.id', $student->id);
+
+        $delivery = app(AnnouncementDeliveryService::class);
+        foreach (['course' => ['course_id' => $course->id], 'grade' => ['grade' => 'grade-1']] as $target => $audience) {
+            $announcement = Announcement::create($audience + [
+                'created_by' => $teacher->id, 'title' => 'Note', 'title_ar' => 'تنبيه', 'message' => 'Hello', 'message_ar' => 'مرحبا',
+                'target_type' => $target, 'status' => 'scheduled', 'publish_at' => now()->subMinute(),
+            ]);
+            $this->assertSame(1, $delivery->deliver($announcement), "{$target} announcement");
+        }
     }
 
     private function courseFor(AcademicTerm $term, string $id): Course

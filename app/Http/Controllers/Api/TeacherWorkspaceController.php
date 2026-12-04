@@ -11,7 +11,6 @@ use App\Models\AssessmentQuestion;
 use App\Models\Assignment;
 use App\Models\AssignmentSubmission;
 use App\Models\Course;
-use App\Models\Enrollment;
 use App\Models\Lesson;
 use App\Models\LessonComment;
 use App\Models\StudentSupportCase;
@@ -20,6 +19,7 @@ use App\Models\User;
 use App\Services\AssignmentWorkflowService;
 use App\Services\AuditService;
 use App\Services\ExamGradingService;
+use App\Services\StudentContentAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -147,18 +147,14 @@ class TeacherWorkspaceController extends Controller
             return response()->json(['data' => ['summary' => ['learners' => 0, 'attempts' => 0, 'passRate' => 0, 'atRisk' => 0], 'learners' => []]]);
         }
 
-        $learners = Enrollment::query()
-            ->active()
-            ->where('course_id', $course->id)
-            ->with('user:id,name')
-            ->get();
+        $learners = app(StudentContentAccessService::class)->learnersQuery($course)->orderBy('id')->get(['id', 'name', 'email']);
         $attempts = AssessmentAttempt::query()
             ->where('assessment_id', $assessment->id)
-            ->whereIn('user_id', $learners->pluck('user_id'))
+            ->whereIn('user_id', $learners->pluck('id'))
             ->latest('submitted_at')
             ->get()
             ->groupBy('user_id');
-        $latest = $learners->map(fn (Enrollment $enrollment) => $attempts->get($enrollment->user_id)?->first());
+        $latest = $learners->map(fn (User $learner) => $attempts->get($learner->id)?->first());
         $submitted = $latest->filter();
 
         return response()->json(['data' => [
@@ -168,12 +164,12 @@ class TeacherWorkspaceController extends Controller
                 'passRate' => $submitted->isEmpty() ? 0 : round(($submitted->where('passed', true)->count() / $submitted->count()) * 100, 1),
                 'atRisk' => $latest->filter(fn (?AssessmentAttempt $attempt) => ! $attempt || ! $attempt->passed)->count(),
             ],
-            'learners' => $learners->map(function (Enrollment $enrollment) use ($attempts): array {
-                $attempt = $attempts->get($enrollment->user_id)?->first();
+            'learners' => $learners->map(function (User $learner) use ($attempts): array {
+                $attempt = $attempts->get($learner->id)?->first();
 
                 return [
-                    'id' => $enrollment->user_id,
-                    'name' => $enrollment->user->name,
+                    'id' => $learner->id,
+                    'name' => $learner->name,
                     'score' => $attempt?->effective_score,
                     'passed' => $attempt?->passed,
                     'submittedAt' => $attempt?->submitted_at?->toISOString(),
@@ -190,7 +186,7 @@ class TeacherWorkspaceController extends Controller
         if (! $assessment) {
             return response()->json(['data' => ['questions' => []]]);
         }
-        $studentIds = Enrollment::query()->active()->where('course_id', $course->id)->pluck('user_id');
+        $studentIds = app(StudentContentAccessService::class)->learnersQuery($course)->pluck('id');
         $attempts = AssessmentAttempt::query()->where('assessment_id', $assessment->id)->whereIn('user_id', $studentIds)->get();
         $questions = $assessment->questions()->get();
 
@@ -227,15 +223,11 @@ class TeacherWorkspaceController extends Controller
     {
         $this->ensureAssigned($request, $course);
         $assessment = $course->assessment;
-        $learners = Enrollment::query()
-            ->active()
-            ->where('course_id', $course->id)
-            ->with('user:id,name,email')
-            ->get();
+        $learners = app(StudentContentAccessService::class)->learnersQuery($course)->orderBy('id')->get(['id', 'name', 'email']);
         $attempts = $assessment
             ? AssessmentAttempt::query()
                 ->where('assessment_id', $assessment->id)
-                ->whereIn('user_id', $learners->pluck('user_id'))
+                ->whereIn('user_id', $learners->pluck('id'))
                 ->latest('submitted_at')
                 ->get()
                 ->groupBy('user_id')
@@ -245,7 +237,7 @@ class TeacherWorkspaceController extends Controller
             ->whereHas('lesson', fn ($query) => $query->where('course_id', $course->id))
             ->get(['id', 'title', 'title_en']);
         $assignmentSubmissions = AssignmentSubmission::query()
-            ->whereIn('user_id', $learners->pluck('user_id'))
+            ->whereIn('user_id', $learners->pluck('id'))
             ->whereIn('assignment_id', $assignments->pluck('id'))
             ->latest('submitted_at')
             ->get()
@@ -254,18 +246,18 @@ class TeacherWorkspaceController extends Controller
         return response()->json(['data' => [
             'assessment' => $assessment ? ['id' => $assessment->id, 'passingScore' => $assessment->passing_score] : null,
             'assignments' => $assignments->map(fn (Assignment $assignment) => ['id' => $assignment->id, 'title' => $assignment->title, 'titleEn' => $assignment->title_en])->values(),
-            'rows' => $learners->map(function (Enrollment $enrollment) use ($attempts, $assignments, $assignmentSubmissions): array {
-                $attempt = $attempts->get($enrollment->user_id)?->first();
-                $outcomes = $assignments->map(function (Assignment $assignment) use ($enrollment, $assignmentSubmissions): array {
-                    $submission = $assignmentSubmissions->get($enrollment->user_id.'-'.$assignment->id)?->first();
+            'rows' => $learners->map(function (User $learner) use ($attempts, $assignments, $assignmentSubmissions): array {
+                $attempt = $attempts->get($learner->id)?->first();
+                $outcomes = $assignments->map(function (Assignment $assignment) use ($learner, $assignmentSubmissions): array {
+                    $submission = $assignmentSubmissions->get($learner->id.'-'.$assignment->id)?->first();
 
                     return ['assignmentId' => $assignment->id, 'title' => $assignment->title, 'titleEn' => $assignment->title_en, 'status' => $submission?->status ?? 'not_started', 'score' => $submission?->score];
                 })->values();
                 $gradedScores = $outcomes->whereNotNull('score')->pluck('score');
 
                 return [
-                    'student' => ['id' => $enrollment->user->id, 'name' => $enrollment->user->name, 'email' => $enrollment->user->email],
-                    'attempts' => $attempts->get($enrollment->user_id)?->count() ?? 0,
+                    'student' => ['id' => $learner->id, 'name' => $learner->name, 'email' => $learner->email],
+                    'attempts' => $attempts->get($learner->id)?->count() ?? 0,
                     'attemptId' => $attempt?->id,
                     'score' => $attempt?->manual_score ?? $attempt?->score,
                     'passed' => $attempt?->passed,
@@ -285,15 +277,11 @@ class TeacherWorkspaceController extends Controller
     {
         $this->ensureAssigned($request, $course);
         $assessment = $course->assessment;
-        $learners = Enrollment::query()
-            ->active()
-            ->where('course_id', $course->id)
-            ->with('user:id,name,email')
-            ->get();
+        $learners = app(StudentContentAccessService::class)->learnersQuery($course)->orderBy('id')->get(['id', 'name', 'email']);
         $attempts = $assessment
             ? AssessmentAttempt::query()
                 ->where('assessment_id', $assessment->id)
-                ->whereIn('user_id', $learners->pluck('user_id'))
+                ->whereIn('user_id', $learners->pluck('id'))
                 ->latest('submitted_at')
                 ->get()
                 ->groupBy('user_id')
@@ -303,7 +291,7 @@ class TeacherWorkspaceController extends Controller
             ->whereHas('lesson', fn ($query) => $query->where('course_id', $course->id))
             ->get(['id']);
         $assignmentSubmissions = AssignmentSubmission::query()
-            ->whereIn('user_id', $learners->pluck('user_id'))
+            ->whereIn('user_id', $learners->pluck('id'))
             ->whereIn('assignment_id', $assignments->pluck('id'))
             ->latest('submitted_at')
             ->get()
@@ -313,15 +301,15 @@ class TeacherWorkspaceController extends Controller
             $handle = fopen('php://output', 'w');
             fwrite($handle, "\xEF\xBB\xBF");
             fputcsv($handle, ['Student ID', 'Student name', 'Email', 'Attempts', 'Latest score', 'Passed', 'Submitted at', 'Assignments submitted', 'Assignments graded', 'Assignment average']);
-            foreach ($learners as $enrollment) {
-                $attempt = $attempts->get($enrollment->user_id)?->first();
-                $outcomes = $assignments->map(fn (Assignment $assignment) => $assignmentSubmissions->get($enrollment->user_id.'-'.$assignment->id)?->first())->filter();
+            foreach ($learners as $learner) {
+                $attempt = $attempts->get($learner->id)?->first();
+                $outcomes = $assignments->map(fn (Assignment $assignment) => $assignmentSubmissions->get($learner->id.'-'.$assignment->id)?->first())->filter();
                 $gradedScores = $outcomes->whereNotNull('score')->pluck('score');
                 fputcsv($handle, [
-                    $enrollment->user->id,
-                    $enrollment->user->name,
-                    $enrollment->user->email,
-                    $attempts->get($enrollment->user_id)?->count() ?? 0,
+                    $learner->id,
+                    $learner->name,
+                    $learner->email,
+                    $attempts->get($learner->id)?->count() ?? 0,
                     $attempt?->manual_score ?? $attempt?->score,
                     $attempt?->passed === null ? '' : ($attempt->passed ? 'Yes' : 'No'),
                     $attempt?->submitted_at?->toISOString(),
@@ -339,7 +327,7 @@ class TeacherWorkspaceController extends Controller
         $this->ensureAssigned($request, $course);
         $assessment = $course->assessment;
         abort_unless($assessment && $attempt->assessment_id === $assessment->id, 404);
-        abort_unless(Enrollment::query()->active()->where('course_id', $course->id)->where('user_id', $attempt->user_id)->exists(), 404);
+        abort_unless(app(StudentContentAccessService::class)->learnersQuery($course)->whereKey($attempt->user_id)->exists(), 404);
         $data = $request->validate([
             'score' => ['required', 'integer', 'min:0', 'max:100'],
             'feedback' => ['nullable', 'string', 'max:2000'],
@@ -458,7 +446,7 @@ class TeacherWorkspaceController extends Controller
     {
         $this->ensureAssigned($request, $course);
         abort_unless($student->role === User::ROLE_STUDENT, 404);
-        abort_unless($student->enrollments()->active()->where('course_id', $course->id)->exists(), 403, 'The student is not active in this course.');
+        abort_unless(app(StudentContentAccessService::class)->learnersQuery($course)->whereKey($student->id)->exists(), 403, 'The student is not active in this course.');
         $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:2000']]);
         $case = StudentSupportCase::firstOrNew(['student_id' => $student->id]);
         $case->fill([

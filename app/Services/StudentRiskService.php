@@ -13,11 +13,12 @@ class StudentRiskService
         $detected = 0;
         User::students()->where('is_active', true)
             ->withCount(['enrollments as active_enrollments_count' => fn ($query) => $query->active()])
+            ->withCount(['studentSubscriptions as active_subscriptions_count' => fn ($query) => $query->active()])
             ->withMax('lessonCompletions', 'completed_at')
             ->withAvg('assessmentAttempts', 'score')
             ->chunkById(200, function ($students) use (&$detected): void {
                 foreach ($students as $student) {
-                    if ($student->active_enrollments_count === 0) {
+                    if ($student->active_enrollments_count === 0 && $student->active_subscriptions_count === 0) {
                         continue;
                     }
                     [$score, $signals] = $this->score($student);

@@ -8,6 +8,8 @@ use App\Models\LiveSession;
 use App\Models\LiveSessionAttendance;
 use App\Models\MediaAsset;
 use App\Models\TeacherCourseAssignment;
+use App\Models\User;
+use App\Services\StudentContentAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -43,10 +45,10 @@ class LiveSessionController extends Controller
     public function attendance(Request $request, Course $course, LiveSession $session): JsonResponse
     {
         $this->ensureAssigned($request, $course, $session);
-        $rows = $course->enrollments()->active()->with('user:id,name,email')->get()->map(function ($enrollment) use ($session): array {
-            $attendance = LiveSessionAttendance::query()->where('live_session_id', $session->id)->where('student_id', $enrollment->user_id)->first();
+        $rows = app(StudentContentAccessService::class)->learnersQuery($course)->orderBy('id')->get(['id', 'name', 'email'])->map(function (User $learner) use ($session): array {
+            $attendance = LiveSessionAttendance::query()->where('live_session_id', $session->id)->where('student_id', $learner->id)->first();
 
-            return ['student' => ['id' => $enrollment->user->id, 'name' => $enrollment->user->name, 'email' => $enrollment->user->email], 'status' => $attendance?->status ?? 'unmarked', 'markedAt' => $attendance?->marked_at?->toISOString()];
+            return ['student' => ['id' => $learner->id, 'name' => $learner->name, 'email' => $learner->email], 'status' => $attendance?->status ?? 'unmarked', 'markedAt' => $attendance?->marked_at?->toISOString()];
         });
 
         return response()->json(['data' => $rows->values()]);
@@ -56,7 +58,7 @@ class LiveSessionController extends Controller
     {
         $this->ensureAssigned($request, $course, $session);
         $data = $request->validate(['student_id' => ['required', 'integer', 'exists:users,id'], 'status' => ['required', 'in:present,absent,excused']]);
-        abort_unless($course->enrollments()->active()->where('user_id', $data['student_id'])->exists(), 422, 'The learner is not active in this course.');
+        abort_unless(app(StudentContentAccessService::class)->learnersQuery($course)->whereKey($data['student_id'])->exists(), 422, 'The learner is not active in this course.');
         $attendance = LiveSessionAttendance::updateOrCreate(['live_session_id' => $session->id, 'student_id' => $data['student_id']], ['marked_by' => $request->user()->id, 'status' => $data['status'], 'marked_at' => now()]);
 
         return response()->json(['data' => ['studentId' => $attendance->student_id, 'status' => $attendance->status, 'markedAt' => $attendance->marked_at->toISOString()]]);
