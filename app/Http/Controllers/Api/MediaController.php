@@ -28,8 +28,6 @@ class MediaController extends Controller
 
     public function preview(MediaAsset $media): JsonResponse
     {
-        $media->loadMissing(['lesson.course', 'libraryItem']);
-        abort_if($media->libraryItem && ($media->libraryItem->processing_status !== 'ready' || $media->libraryItem->archived_at), 404);
         $this->ensurePublished($media);
         abort_unless($media->lesson->is_preview, 404);
 
@@ -39,8 +37,6 @@ class MediaController extends Controller
     public function stream(Request $request, MediaAsset $media): BinaryFileResponse
     {
         $this->ensurePublished($media);
-        $media->loadMissing('libraryItem');
-        abort_if($media->libraryItem && ($media->libraryItem->processing_status !== 'ready' || $media->libraryItem->archived_at), 404);
         abort_unless(Storage::disk($media->disk)->exists($media->path), 404);
         $path = Storage::disk($media->disk)->path($media->path);
         $headers = ['Content-Type' => $media->mime_type, 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, max-age=600'];
