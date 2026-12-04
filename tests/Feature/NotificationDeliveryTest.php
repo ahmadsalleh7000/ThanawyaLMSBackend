@@ -59,4 +59,16 @@ class NotificationDeliveryTest extends TestCase
         $editor = User::factory()->create(['role' => 'admin', 'admin_role' => 'content_editor']);
         $this->actingAs($editor)->get(route('admin.system.notifications.index'))->assertForbidden();
     }
+
+    public function test_placeholder_addresses_are_not_emailed(): void
+    {
+        Queue::fake();
+        $emails = app(EmailDeliveryService::class);
+        foreach (['guardian-201112345678@guardian.ahmed-lms.local', 'deleted+abc@privacy.invalid'] as $address) {
+            $this->assertNull($emails->queue(User::factory()->create(['email' => $address]), 'payment_approved', ['order' => 'ORDER-1'], 'en'));
+        }
+
+        $this->assertDatabaseCount('notification_deliveries', 0);
+        Queue::assertNothingPushed();
+    }
 }

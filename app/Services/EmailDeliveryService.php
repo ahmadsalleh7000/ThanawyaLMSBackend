@@ -14,7 +14,8 @@ class EmailDeliveryService
     public function queue(User $user, string $templateKey, array $variables = [], ?string $locale = null): ?NotificationDelivery
     {
         $template = NotificationTemplate::where('key', $templateKey)->where('is_active', true)->first();
-        if (! $template || ! filter_var($user->email, FILTER_VALIDATE_EMAIL)) {
+        // Placeholder addresses (guardians created from an invitation, anonymized accounts) can never receive mail.
+        if (! $template || ! filter_var($user->email, FILTER_VALIDATE_EMAIL) || preg_match('/\.(local|invalid)$/i', $user->email)) {
             return null;
         }
         $locale ??= (string) $this->settings->get('default_locale');
