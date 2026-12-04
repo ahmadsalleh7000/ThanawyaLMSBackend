@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\AuditService;
 use App\Services\EnrollmentLifecycleService;
 use Carbon\CarbonImmutable;
+use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -74,19 +75,34 @@ class AdminEnrollmentController extends Controller
     {
         $file = $request->validate(['csv' => ['required', 'file', 'mimes:csv,txt', 'max:2048']])['csv'];
         $handle = fopen($file->getRealPath(), 'r');
-        $header = array_map(fn ($value) => strtolower(trim((string) $value)), fgetcsv($handle) ?: []);
+        // Excel's "CSV UTF-8" starts the file with a byte-order mark.
+        $header = array_map(fn ($value) => strtolower(trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $value))), fgetcsv($handle) ?: []);
         abort_unless($header === ['email', 'course_id', 'expires_at'], 422, 'CSV header must be: email,course_id,expires_at');
         $imported = 0;
+        $skipped = [];
+        $line = 1;
         while (($row = fgetcsv($handle)) !== false && $imported < 2000) {
-            if (count($row) !== 3 || ! ($student = User::students()->where('email', trim($row[0]))->first()) || ! ($course = Course::find(trim($row[1])))) {
+            $line++;
+            if ($row === [null]) {
                 continue;
             }
-            $expires = trim($row[2]) !== '' ? CarbonImmutable::parse(trim($row[2])) : null;
+            try {
+                $expires = isset($row[2]) && trim($row[2]) !== '' ? CarbonImmutable::parse(trim($row[2])) : null;
+            } catch (InvalidFormatException) {
+                $expires = false;
+            }
+            if (count($row) !== 3 || $expires === false || ! ($student = User::students()->where('email', trim($row[0]))->first()) || ! ($course = Course::find(trim($row[1])))) {
+                $skipped[] = $line;
+
+                continue;
+            }
             $lifecycle->enroll($student, $course, 'csv', $expires, $request->user(), 'Bulk CSV import');
             $imported++;
         }
         fclose($handle);
+        // Name the rows that were not imported, so nobody is silently left out of a course.
+        $report = $skipped ? ' لم تُستورد الأسطر: '.implode('، ', array_slice($skipped, 0, 50)).(count($skipped) > 50 ? '…' : '').' (بريد أو دورة أو تاريخ غير صالح).' : '';
 
-        return back()->with('success', "تم استيراد {$imported} تسجيلات.");
+        return back()->with('success', "تم استيراد {$imported} تسجيلات.".$report);
     }
 }

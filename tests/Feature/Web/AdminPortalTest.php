@@ -836,10 +836,11 @@ class AdminPortalTest extends TestCase
         $admin = User::factory()->create(['role' => 'admin']);
         $student = User::factory()->create(['role' => 'student', 'email' => 'bulk@example.com']);
         $course = Course::factory()->create(['id' => 'bulk-course']);
-        $csv = UploadedFile::fake()->createWithContent('enrollments.csv', "email,course_id,expires_at\nbulk@example.com,bulk-course,\nmissing@example.com,bulk-course,\n");
+        // Saved by Excel as "CSV UTF-8" (byte-order mark), with an unknown student and an unreadable date.
+        $csv = UploadedFile::fake()->createWithContent('enrollments.csv', "\xEF\xBB\xBFemail,course_id,expires_at\nbulk@example.com,bulk-course,\nmissing@example.com,bulk-course,\nbulk@example.com,bulk-course,31/12/2026\n");
 
         $this->actingAs($admin)->post(route('admin.enrollments.import'), ['csv' => $csv])
-            ->assertRedirect()->assertSessionHas('success', 'تم استيراد 1 تسجيلات.');
+            ->assertRedirect()->assertSessionHas('success', 'تم استيراد 1 تسجيلات. لم تُستورد الأسطر: 3، 4 (بريد أو دورة أو تاريخ غير صالح).');
 
         $this->assertDatabaseHas('enrollments', ['user_id' => $student->id, 'course_id' => $course->id, 'source' => 'csv', 'status' => 'active']);
     }
