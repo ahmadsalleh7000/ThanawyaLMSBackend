@@ -3110,3 +3110,25 @@ select[multiple], select[multiple] option {
   .assignment-admin .page-header { align-items: stretch; flex-direction: column; }
 }
 .form-grid [data-bank-answer-kind][hidden] { display: none; }
+
+
+/* Payment review queue on phones (frontend modernization plan, step 5):
+   counters in a 2x2 grid, and each transfer as a labelled card instead of an 850px table. */
+@media (max-width: 700px) {
+  .review-queue-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .finance-table-wrap:has(.payment-review-table), .finance-table-wrap:has(.payment-review-table) .table-wrap { overflow: visible; }
+  .payment-review-table { min-width: 0; }
+  .payment-review-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+  .payment-review-table, .payment-review-table tbody, .payment-review-table tr, .payment-review-table td { display: block; }
+  .payment-review-table tbody tr { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .payment-review-table tbody tr:last-child { border-bottom: 0; }
+  .payment-review-table td { display: flex; gap: 6px; align-items: center; padding: 5px 0; border: 0; text-align: start; }
+  /* The label takes the free space, so a cell's values (amount + currency, badge + time) stay together. */
+  .payment-review-table td[data-label]::before { flex: 0 0 auto; margin-inline-end: auto; color: var(--muted); font-size: var(--font-size-xs); font-weight: 700; content: attr(data-label); }
+  .payment-review-table td > :is(strong, small, span) { text-align: end; }
+  .payment-review-table td.review-student { display: block; padding-bottom: 8px; }
+  .payment-review-table td.review-student::before { content: none; }
+  .payment-review-table td.review-student > * { text-align: start; }
+  .payment-review-table td.review-action { padding-top: 10px; }
+  .payment-review-table td.review-action .button { width: 100%; justify-content: center; min-height: 40px; }
+}
