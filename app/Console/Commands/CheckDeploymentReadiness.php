@@ -24,7 +24,7 @@ class CheckDeploymentReadiness extends Command
             'Session data is encrypted' => (bool) config('session.encrypt'),
             'Structured production logging is enabled' => config('logging.default') === 'structured',
             'Mail transport is not the log driver' => config('mail.default') !== 'log',
-            'No insecure bootstrap admin password is configured' => ! in_array((string) env('ADMIN_PASSWORD'), ['password', 'password123'], true),
+            'No insecure bootstrap admin password is configured' => ! in_array((string) config('deployment.admin_password'), ['password', 'password123'], true),
         ];
 
         foreach ($checks as $label => $passed) {

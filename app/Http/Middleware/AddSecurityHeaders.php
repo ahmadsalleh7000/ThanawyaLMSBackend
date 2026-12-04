@@ -42,7 +42,7 @@ class AddSecurityHeaders
 
     private function frontendOrigin(): string
     {
-        $frontendUrl = (string) config('cors.allowed_origins.0', env('FRONTEND_URL', 'http://localhost:3000'));
+        $frontendUrl = (string) config('cors.allowed_origins.0', config('payments.frontend_url'));
 
         return rtrim($frontendUrl, '/');
     }

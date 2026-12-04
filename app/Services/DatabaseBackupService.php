@@ -54,7 +54,7 @@ class DatabaseBackupService
             return file_get_contents($path);
         }
         throw_unless(in_array($config['driver'], ['mysql', 'mariadb'], true), RuntimeException::class, 'This database driver is not supported by the backup service.');
-        $process = new Process([env('MYSQLDUMP_BINARY', 'mysqldump'), '--single-transaction', '--quick', '--skip-lock-tables', '--host='.$config['host'], '--port='.$config['port'], '--user='.$config['username'], $config['database']], null, ['MYSQL_PWD' => (string) $config['password']]);
+        $process = new Process([config('deployment.mysqldump_binary'), '--single-transaction', '--quick', '--skip-lock-tables', '--host='.$config['host'], '--port='.$config['port'], '--user='.$config['username'], $config['database']], null, ['MYSQL_PWD' => (string) $config['password']]);
         $process->setTimeout(300)->mustRun();
 
         return $process->getOutput();
