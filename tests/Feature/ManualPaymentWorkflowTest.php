@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Coupon;
 use App\Models\Course;
 use App\Models\ManualPaymentSubmission;
+use App\Models\Order;
 use App\Models\PlatformSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -201,6 +202,50 @@ class ManualPaymentWorkflowTest extends TestCase
 
         $this->artisan('payments:expire-manual-orders')->assertSuccessful();
         $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 'expired']);
+    }
+
+    public function test_expiry_never_overwrites_a_receipt_submitted_while_it_runs(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        Coupon::create(['code' => 'RACE10', 'type' => 'fixed', 'value' => 10, 'minimum_amount' => 0, 'max_per_user' => 1, 'is_active' => true]);
+        Sanctum::actingAs($student);
+        $this->postJson('/api/payments/checkout', ['course_id' => $this->course()->id, 'coupon_code' => 'race10', 'payment_method' => 'instapay'])->assertCreated();
+        $order = $student->orders()->firstOrFail();
+        $order->forceFill(['created_at' => now()->subDays(2)])->saveQuietly();
+
+        // Simulate the student's submission committing right after the job read its batch.
+        Order::retrieved(function (Order $read) use ($order): void {
+            if ($read->id === $order->id) {
+                Order::whereKey($order->id)->update(['status' => 'submitted']);
+            }
+        });
+        $this->artisan('payments:expire-manual-orders')->assertSuccessful();
+
+        $this->assertDatabaseHas('orders', ['id' => $order->id, 'status' => 'submitted']);
+        $this->assertDatabaseHas('coupon_redemptions', ['order_id' => $order->id, 'status' => 'reserved']);
+    }
+
+    public function test_unanswered_information_requests_expire_after_seven_days(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        Sanctum::actingAs($student);
+        $this->postJson('/api/payments/checkout', ['course_id' => $this->course('stale-info')->id, 'payment_method' => 'instapay'])->assertCreated();
+        $this->postJson('/api/payments/checkout', ['course_id' => $this->course('fresh-info')->id, 'payment_method' => 'instapay'])->assertCreated();
+        [$stale, $fresh] = $student->orders()->orderBy('id')->get()->all();
+        foreach ([[$stale, 8], [$fresh, 2]] as [$order, $daysAgo]) {
+            $order->update(['status' => 'needs_information']);
+            ManualPaymentSubmission::create([
+                'order_id' => $order->id, 'user_id' => $student->id, 'channel' => 'instapay', 'transaction_id' => 'INFO-'.$order->id,
+                'sender_identifier' => 'ahmed@instapay', 'transferred_at' => now()->subDays(9), 'submitted_amount' => 350,
+                'receipt_path' => 'receipts/x.jpg', 'receipt_original_name' => 'x.jpg', 'receipt_mime' => 'image/jpeg', 'receipt_size' => 10, 'receipt_sha256' => hash('sha256', 'x'.$order->id),
+                'status' => 'needs_information', 'reviewed_at' => now()->subDays($daysAgo),
+            ]);
+        }
+
+        $this->artisan('payments:expire-manual-orders')->assertSuccessful();
+
+        $this->assertDatabaseHas('orders', ['id' => $stale->id, 'status' => 'expired']);
+        $this->assertDatabaseHas('orders', ['id' => $fresh->id, 'status' => 'needs_information']);
     }
 
     public function test_wrong_amount_and_duplicate_transaction_reference_are_rejected(): void

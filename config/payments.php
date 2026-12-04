@@ -11,6 +11,8 @@ return [
     ],
     'manual_transfer' => [
         'expires_minutes' => (int) env('MANUAL_PAYMENT_EXPIRES_MINUTES', 1440),
+        // Orders waiting for the student after finance asked for more information.
+        'needs_information_expires_days' => (int) env('MANUAL_PAYMENT_NEEDS_INFORMATION_EXPIRES_DAYS', 7),
         'review_eta_hours' => (int) env('MANUAL_PAYMENT_REVIEW_ETA_HOURS', 24),
         'channels' => [
             'instapay' => ['label' => 'InstaPay', 'destination' => env('INSTAPAY_DESTINATION')],
