@@ -89,7 +89,9 @@ class LessonPracticeController extends Controller
 
     private function draftPayload(TrainingDraft $draft): array
     {
-        return ['id' => $draft->id, 'answers' => $draft->answers ?? [], 'currentIndex' => $draft->current_index, 'startedAt' => $draft->started_at->toISOString(), 'expiresAt' => $draft->expires_at?->toISOString()];
+        return ['id' => $draft->id, 'answers' => $draft->answers ?? [], 'currentIndex' => $draft->current_index, 'startedAt' => $draft->started_at->toISOString(), 'expiresAt' => $draft->expires_at?->toISOString(),
+            // Seconds, not a clock time: the page counts down on the phone's own clock, which may be wrong.
+            'secondsLeft' => $draft->expires_at ? (int) max(0, floor(now()->diffInSeconds($draft->expires_at, false))) : null];
     }
 
     private function lesson(Request $request, Course $course, string $lesson): Lesson

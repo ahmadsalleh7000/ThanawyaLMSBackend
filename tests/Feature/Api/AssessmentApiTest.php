@@ -122,7 +122,10 @@ class AssessmentApiTest extends TestCase
         $other->enrollments()->create(['course_id' => $course->id, 'enrolled_at' => now()]);
 
         Sanctum::actingAs($user);
-        $this->postJson("/api/courses/{$course->id}/assessment/start")->assertOk()->assertJsonPath('data.currentIndex', 0);
+        $this->freezeSecond();
+        // The 20-minute timer is sent as seconds left, so the page never depends on the phone's clock.
+        $this->postJson("/api/courses/{$course->id}/assessment/start")->assertOk()->assertJsonPath('data.currentIndex', 0)
+            ->assertJsonPath('data.secondsLeft', 1200);
         $this->putJson("/api/courses/{$course->id}/assessment/draft", ['answers' => [$question->id => 1], 'current_index' => 0])
             ->assertOk()->assertJsonPath('data.answers.'.$question->id, 1);
         $this->getJson("/api/courses/{$course->id}/assessment")->assertOk()->assertJsonPath('draft.answers.'.$question->id, 1);
