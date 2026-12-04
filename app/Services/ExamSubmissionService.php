@@ -15,12 +15,14 @@ class ExamSubmissionService
 {
     public function __construct(private readonly ExamDeliveryService $delivery, private readonly ExamGradingService $grading) {}
 
-    // Both HTTP submissions and the expiry worker take the same lock. The draft ID
+    // Both HTTP submissions and the expiry worker take the same (per-student) lock. The draft ID
     // also makes a browser submission safe to repeat after the worker has finished.
     public function submit(Assessment|Training $exam, int $userId, array $answers = [], ?int $draftId = null, bool $expiredOnly = false): AssessmentAttempt|TrainingAttempt|null
     {
         return DB::transaction(function () use ($exam, $userId, $answers, $draftId, $expiredOnly) {
-            $exam = $exam->newQuery()->whereKey($exam->id)->lockForUpdate()->firstOrFail();
+            // Per student, not per exam: locking the exam row made every student in the exam wait in line.
+            User::whereKey($userId)->lockForUpdate()->firstOrFail();
+            $exam = $exam->newQuery()->whereKey($exam->id)->firstOrFail();
             $isExam = $exam instanceof Assessment;
             $owner = $isExam ? 'user_id' : 'student_id';
             if ($draftId && $previous = $exam->attempts()->where($owner, $userId)->where('draft_id', $draftId)->first()) {

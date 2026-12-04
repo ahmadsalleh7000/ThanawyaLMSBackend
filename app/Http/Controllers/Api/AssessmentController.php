@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Assessment;
 use App\Models\AssessmentDraft;
 use App\Models\Course;
+use App\Models\User;
 use App\Services\ExamDeliveryService;
 use App\Services\ExamGradingService;
 use App\Services\ExamSubmissionService;
@@ -50,7 +51,9 @@ class AssessmentController extends Controller
         $assessment = Assessment::whereBelongsTo($course)->where('is_published', true)->firstOrFail();
         $this->ensureAvailable($assessment, $request->user()->id);
         $draft = DB::transaction(function () use ($assessment, $request) {
-            $assessment = Assessment::whereKey($assessment->id)->lockForUpdate()->firstOrFail();
+            // Lock only this student's row: locking the exam row made every student in the exam wait in line.
+            User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            $assessment = Assessment::whereKey($assessment->id)->firstOrFail();
             if ($existing = $assessment->drafts()->where('user_id', $request->user()->id)->first()) {
                 return $existing;
             }
@@ -75,7 +78,8 @@ class AssessmentController extends Controller
         $this->ensureAvailable($assessment, $request->user()->id);
         $validated = $request->validate(['answers' => ['present', 'array'], 'current_index' => ['required', 'integer', 'min:0'], 'draft_id' => ['nullable', 'integer', 'min:1']]);
         $draft = DB::transaction(function () use ($assessment, $request, $validated) {
-            Assessment::whereKey($assessment->id)->lockForUpdate()->firstOrFail();
+            // Lock only this student's row: locking the exam row made every student in the exam wait in line.
+            User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
             $draft = $assessment->drafts()->where('user_id', $request->user()->id)->when($validated['draft_id'] ?? null, fn ($q, $id) => $q->whereKey($id))->firstOrFail();
             abort_if($draft->expires_at->lte(now()), 422, __('Assessment time has expired.'));
             $questions = $this->delivery->questions($assessment, $request->user()->id, $draft->question_snapshot);

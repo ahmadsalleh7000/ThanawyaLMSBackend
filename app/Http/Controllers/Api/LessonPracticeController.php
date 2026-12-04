@@ -33,7 +33,9 @@ class LessonPracticeController extends Controller
     {
         $this->ensureTraining($training, $this->lesson($request, $course, $lesson), $request->user());
         $draft = DB::transaction(function () use ($training, $request) {
-            $training = Training::whereKey($training->id)->lockForUpdate()->firstOrFail();
+            // Lock only this student's row: locking the exam row made every student in the exam wait in line.
+            User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            $training = Training::whereKey($training->id)->firstOrFail();
             if ($existing = $training->drafts()->where('student_id', $request->user()->id)->first()) {
                 return $existing;
             }
@@ -59,7 +61,9 @@ class LessonPracticeController extends Controller
         $this->ensureTraining($training, $this->lesson($request, $course, $lesson), $request->user());
         $data = $request->validate(['answers' => ['present', 'array'], 'current_index' => ['required', 'integer', 'min:0'], 'draft_id' => ['nullable', 'integer', 'min:1']]);
         $draft = DB::transaction(function () use ($training, $request, $data) {
-            $training = Training::whereKey($training->id)->lockForUpdate()->firstOrFail();
+            // Lock only this student's row: locking the exam row made every student in the exam wait in line.
+            User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            $training = Training::whereKey($training->id)->firstOrFail();
             $draft = $training->drafts()->where('student_id', $request->user()->id)->when($data['draft_id'] ?? null, fn ($q, $id) => $q->whereKey($id))->firstOrFail();
             abort_if($draft->expires_at?->lte(now()), 422, __('Assessment time has expired.'));
             $questions = $this->delivery->questions($training, $request->user()->id, $draft->question_snapshot);
