@@ -38,6 +38,8 @@ return Application::configure(basePath: dirname(__DIR__))
                 | Request::HEADER_X_FORWARDED_PROTO
                 | Request::HEADER_X_FORWARDED_PREFIX,
         );
+        // Session + CSRF for SPA requests from stateful origins; empty unless SANCTUM_SPA_COOKIES=true.
+        $middleware->statefulApi();
         $middleware->append(ApiLocale::class);
         $middleware->append(AddSecurityHeaders::class);
         $middleware->append(RecordRequestMetrics::class);

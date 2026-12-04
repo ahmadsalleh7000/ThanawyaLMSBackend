@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\ApiSessionService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -23,16 +24,16 @@ class AccountRecoveryController extends Controller
         return response()->json(['message' => 'If an account exists, a reset link has been sent.']);
     }
 
-    public function resetPassword(Request $request): JsonResponse
+    public function resetPassword(Request $request, ApiSessionService $sessions): JsonResponse
     {
         $credentials = $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'email'],
             'password' => ['required', 'confirmed', PasswordRule::min(8)],
         ]);
-        $status = Password::reset($credentials, function (User $user, string $password): void {
+        $status = Password::reset($credentials, function (User $user, string $password) use ($sessions): void {
             $user->forceFill(['password' => Hash::make($password), 'remember_token' => Str::random(60)])->save();
-            $user->tokens()->delete();
+            $sessions->endAll($user);
             event(new PasswordReset($user));
         });
 

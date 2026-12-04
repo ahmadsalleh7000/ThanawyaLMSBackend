@@ -8,6 +8,7 @@ use App\Models\Certificate;
 use App\Models\Course;
 use App\Models\ParentStudentLink;
 use App\Models\User;
+use App\Services\ApiSessionService;
 use App\Services\AuditService;
 use App\Services\StudentContentAccessService;
 use Illuminate\Http\JsonResponse;
@@ -59,12 +60,12 @@ class AdminUserController extends Controller
         return response()->json(['data' => $this->summary($user)]);
     }
 
-    public function deactivate(Request $request, User $user, AuditService $audit): JsonResponse
+    public function deactivate(Request $request, User $user, AuditService $audit, ApiSessionService $sessions): JsonResponse
     {
         $this->ensureManaged($request, $user);
         $before = $user->attributesToArray();
         $user->update(['is_active' => false]);
-        $user->tokens()->delete();
+        $sessions->endAll($user);
         $audit->record($request, 'user.deactivated', $user, $before);
 
         return response()->json(['data' => $this->summary($user)]);

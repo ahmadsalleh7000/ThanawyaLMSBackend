@@ -13,6 +13,7 @@ use App\Http\Requests\Auth\UpdateProfileRequest;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Rules\EgyptianMobileNumber;
+use App\Services\ApiSessionService;
 use App\Services\CommercePricingService;
 use App\Services\LoginEventService;
 use App\Services\PlatformSettingsService;
@@ -107,7 +108,7 @@ class AuthController extends Controller
         ]]);
     }
 
-    public function login(LoginRequest $request, LoginEventService $events): JsonResponse
+    public function login(LoginRequest $request, LoginEventService $events, ApiSessionService $sessions): JsonResponse
     {
         $identity = trim((string) ($request->validated('identity') ?: $request->validated('email')));
         $errorField = $request->filled('identity') ? 'identity' : 'email';
@@ -143,16 +144,19 @@ class AuthController extends Controller
         }
 
         $events->record($request, $user, $user->email, 'sanctum', true);
+        // Null in cookie mode: the browser holds an HTTP-only session cookie instead.
+        // Started before the display-only attribute below, because signing in may save the user.
+        $token = $sessions->start($request, $user);
         $user->setAttribute('payment_only', $paymentOnly);
 
         return response()->json([
             'user' => $user,
-            'token' => $user->createToken($request->string('device_name', 'web')->toString())->plainTextToken,
+            'token' => $token,
             'paymentOnly' => $paymentOnly,
         ]);
     }
 
-    public function setForcedPassword(SetForcedPasswordRequest $request): JsonResponse
+    public function setForcedPassword(SetForcedPasswordRequest $request, ApiSessionService $sessions): JsonResponse
     {
         $user = $request->user();
         abort_if($user->temporary_password_expires_at?->isPast(), 422, 'The temporary password has expired. Ask the academy to reissue your invitation.');
@@ -162,7 +166,7 @@ class AuthController extends Controller
             'temporary_password_expires_at' => null,
             'password_changed_at' => now(),
         ]);
-        $user->tokens()->whereKeyNot($request->user()->currentAccessToken()?->id)->delete();
+        $sessions->endOthers($request, $user);
 
         return response()->json(['message' => 'Password updated successfully.', 'user' => $user->fresh()]);
     }
@@ -193,17 +197,17 @@ class AuthController extends Controller
         ]);
     }
 
-    public function changePassword(ChangePasswordRequest $request): JsonResponse
+    public function changePassword(ChangePasswordRequest $request, ApiSessionService $sessions): JsonResponse
     {
         $request->user()->update(['password' => $request->validated('password')]);
-        $request->user()->tokens()->whereKeyNot($request->user()->currentAccessToken()?->id)->delete();
+        $sessions->endOthers($request, $request->user());
 
         return response()->json(['message' => __('Password changed successfully.')]);
     }
 
-    public function logout(Request $request): JsonResponse
+    public function logout(Request $request, ApiSessionService $sessions): JsonResponse
     {
-        $request->user()->currentAccessToken()?->delete();
+        $sessions->end($request);
 
         return response()->json(['message' => 'Logged out.']);
     }

@@ -11,6 +11,7 @@ use App\Http\Requests\Auth\AcceptGuardianInvitationRequest;
 use App\Http\Requests\Auth\ReplaceGuardianInvitationRequest;
 use App\Models\GuardianInvitation;
 use App\Models\User;
+use App\Services\ApiSessionService;
 use App\Services\AuditService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -102,11 +103,10 @@ class GuardianInvitationController extends Controller
         AcceptGuardianInvitationRequest $request,
         string $token,
         ActivateGuardianInvitationAction $activate,
+        ApiSessionService $sessions,
     ): JsonResponse {
         $result = $activate->execute($token, $request->validated());
-        $accessToken = $result->parent
-            ->createToken($request->string('device_name', 'web')->toString())
-            ->plainTextToken;
+        $accessToken = $sessions->start($request, $result->parent);
 
         return response()->json([
             'message' => 'Parent account activated and linked successfully.',

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ParentStudentLink;
 use App\Models\User;
+use App\Services\ApiSessionService;
 use App\Services\AuditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -101,13 +102,13 @@ class AdminUserController extends Controller
         ]);
     }
 
-    public function toggle(Request $request, User $user, AuditService $audit): RedirectResponse
+    public function toggle(Request $request, User $user, AuditService $audit, ApiSessionService $sessions): RedirectResponse
     {
         abort_unless(in_array($user->role, ['student', 'parent'], true), 403);
         $before = $user->attributesToArray();
         $user->update(['is_active' => ! $user->is_active]);
         if (! $user->is_active) {
-            $user->tokens()->delete();
+            $sessions->endAll($user);
         }
         $audit->record($request, $user->is_active ? 'user.activated' : 'user.deactivated', $user, $before);
 
