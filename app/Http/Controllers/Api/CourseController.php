@@ -36,7 +36,8 @@ class CourseController extends Controller
         $user = $request->user('sanctum');
         abort_unless($course->is_published && ! $course->archived_at, 404);
         if ($user?->role === 'student') {
-            abort_unless($this->access->canAccessCourse($user, $course), 403, __('This course is not included in your active learning access.'));
+            // Seeing the details page is enough to buy a course; lesson content stays locked below.
+            abort_unless($this->access->canSeeCourse($user, $course), 403, __('This course is not included in your active learning access.'));
         }
         $course->load(['lessons.unit', 'lessons.assignments', 'lessons.sections', 'lessons.mediaAssets.libraryItem', 'lessons.trainings' => fn ($query) => $query->with(['quiz.questions'])->withCount('questions')]);
         $canAccess = $user && $this->access->canAccessCourse($user, $course);

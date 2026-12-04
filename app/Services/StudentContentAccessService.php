@@ -24,7 +24,8 @@ class StudentContentAccessService
         }
 
         $direct = $user->enrollments()->active()->pluck('course_id');
-        $general = Course::available()->general()->pluck('id');
+        // Priced general courses are sold like any paid course: they arrive through $direct.
+        $general = Course::available()->general()->where('price', '<=', 0)->pluck('id');
         $termIds = $user->studentSubscriptions()->active()->pluck('academic_term_id');
         $scoped = Course::available()->academic()->whereHas('academicSubject', fn (Builder $subject) => $subject->whereIn('academic_term_id', $termIds)->where('is_active', true))->pluck('id');
 
@@ -54,6 +55,12 @@ class StudentContentAccessService
         });
     }
 
+    /** Whether the course is in this student's catalog (details page included); content access is separate. */
+    public function canSeeCourse(User $user, Course $course): bool
+    {
+        return $this->visibleCoursesQuery($user)->whereKey($course->getKey())->exists();
+    }
+
     public function canAccessCourse(User $user, Course $course): bool
     {
         if (! $user->isEligibleForAccess() || ! $course->is_published || $course->archived_at) {
@@ -62,11 +69,13 @@ class StudentContentAccessService
         if ($user->isAdmin()) {
             return true;
         }
-        if ($course->isGeneral()) {
-            return true;
-        }
         if (! $this->prerequisitesMet($user, $course)) {
             return false;
+        }
+        // Free general courses are open to every eligible student; priced ones need an enrollment,
+        // which is only created after a verified payment.
+        if ($course->isGeneral() && (float) $course->price <= 0) {
+            return true;
         }
         if ($user->enrollments()->active()->where('course_id', $course->id)->exists()) {
             return true;

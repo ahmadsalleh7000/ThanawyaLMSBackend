@@ -8,6 +8,7 @@ use App\Models\Course;
 use App\Models\StudentSubscription;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
+use App\Services\StudentContentAccessService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -103,6 +104,44 @@ class CourseScopeAccessTest extends TestCase
         Sanctum::actingAs(User::factory()->create(['role' => 'admin', 'is_active' => true]));
         $this->postJson('/api/admin/courses', $this->payload('invalid-academic') + ['scope' => 'academic', 'grade' => null, 'semester' => null])
             ->assertUnprocessable()->assertJsonValidationErrors('academic_subject_id');
+    }
+
+    public function test_priced_general_course_is_visible_but_locked_until_purchased(): void
+    {
+        $student = $this->subscribedStudent($this->term('grade-1', 'semester-1'));
+        $course = $this->generalCourse('paid-general');
+        $course->update(['price' => 300]);
+        $course->lessons()->create(['slug' => 'paid-lesson', 'title' => 'درس', 'title_en' => 'Lesson', 'duration_minutes' => 10, 'position' => 1, 'status' => 'published']);
+        $access = app(StudentContentAccessService::class);
+
+        Sanctum::actingAs($student);
+        // Listed and viewable, so it can be bought; content stays locked.
+        $this->assertTrue(collect($this->getJson('/api/courses')->assertOk()->json('data'))->pluck('id')->contains($course->id));
+        $lesson = $this->getJson('/api/courses/'.$course->id)->assertOk()->json('data.lessons.0');
+        $this->assertTrue($lesson['locked']);
+        $this->assertFalse($access->canAccessCourse($student, $course));
+        $this->assertFalse($access->courseIdsFor($student)->contains($course->id));
+        $this->postJson('/api/courses/'.$course->id.'/lessons/paid-lesson/complete')->assertForbidden();
+
+        $student->enrollments()->create(['course_id' => $course->id, 'enrolled_at' => now(), 'status' => 'active']);
+
+        $this->assertTrue($access->canAccessCourse($student, $course));
+        $this->assertTrue($access->courseIdsFor($student)->contains($course->id));
+    }
+
+    public function test_free_general_course_stays_open_but_respects_prerequisites(): void
+    {
+        $student = $this->subscribedStudent($this->term('grade-1', 'semester-1'));
+        $basics = $this->generalCourse('general-basics');
+        $basics->lessons()->create(['slug' => 'basics-1', 'title' => 'أساسيات', 'title_en' => 'Basics', 'duration_minutes' => 10, 'position' => 1, 'status' => 'published']);
+        $advanced = $this->generalCourse('general-advanced');
+        $access = app(StudentContentAccessService::class);
+
+        $this->assertTrue($access->canAccessCourse($student, $advanced));
+
+        $advanced->prerequisites()->create(['prerequisite_course_id' => $basics->id, 'minimum_progress' => 100]);
+
+        $this->assertFalse($access->canAccessCourse($student, $advanced->fresh()));
     }
 
     private function term(string $grade, string $semester): AcademicTerm
