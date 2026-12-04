@@ -12,6 +12,7 @@ use App\Models\TeacherCourseAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -55,6 +56,35 @@ class StudentPlanningApiTest extends TestCase
         $this->getJson('/api/student/planner')->assertOk()
             ->assertJsonPath('data.leaderboard.enabled', true)
             ->assertJsonPath('data.leaderboard.entries.0.name', 'Ahmed H.');
+    }
+
+    public function test_leaderboard_ranks_this_weeks_minutes_in_a_fixed_number_of_queries(): void
+    {
+        $course = $this->course();
+        $short = $course->lessons()->create(['slug' => 'short', 'title' => 'قصير', 'title_en' => 'Short', 'duration_minutes' => 10, 'position' => 1]);
+        $long = $course->lessons()->create(['slug' => 'long', 'title' => 'طويل', 'title_en' => 'Long', 'duration_minutes' => 45, 'position' => 2]);
+        $students = collect(range(1, 12))->map(function (int $i) {
+            $student = User::factory()->create(['name' => "Student {$i}", 'role' => 'student']);
+            StudentOnboardingProfile::create(['student_id' => $student->id, 'leaderboard_opt_in' => true]);
+
+            return $student;
+        });
+        $students[3]->lessonCompletions()->create(['lesson_id' => $long->id, 'completed_at' => now()]);
+        $students[3]->lessonCompletions()->create(['lesson_id' => $short->id, 'completed_at' => now()]);
+        $students[7]->lessonCompletions()->create(['lesson_id' => $long->id, 'completed_at' => now()]);
+        $students[7]->lessonCompletions()->create(['lesson_id' => $short->id, 'completed_at' => now()->subWeeks(2)]);
+        Sanctum::actingAs($students[0]);
+
+        DB::enableQueryLog();
+        $leaderboard = $this->getJson('/api/student/planner')->assertOk()->json('data.leaderboard');
+        $queries = count(DB::getQueryLog());
+
+        $this->assertSame([55, 45, 0], array_column(array_slice($leaderboard['entries'], 0, 3), 'minutes'));
+        $this->assertSame($students[3]->id, $leaderboard['entries'][0]['studentId']);
+        $this->assertCount(12, $leaderboard['entries']);
+        // Not one query per opted-in student any more.
+        // 14 queries in total; the old per-student loop needed 29 for these 12 students.
+        $this->assertLessThan(20, $queries, "planner took {$queries} queries");
     }
 
     public function test_student_calendar_returns_only_accessible_learning_events(): void

@@ -3,10 +3,10 @@
 namespace App\Services;
 
 use App\Models\Course;
-use App\Models\StudentOnboardingProfile;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class StudentPlanningService
 {
@@ -44,12 +44,20 @@ class StudentPlanningService
         if (! $enabled) {
             return ['enabled' => false, 'entries' => []];
         }
-        $entries = StudentOnboardingProfile::where('leaderboard_opt_in', true)->with('student:id,name')->get()->map(function ($profile) {
-            $minutes = $profile->student->lessonCompletions()->where('completed_at', '>=', now()->startOfWeek())->with('lesson:id,duration_minutes')->get()->sum(fn ($item) => $item->lesson?->duration_minutes ?? 0);
-            $parts = preg_split('/\s+/', trim($profile->student->name));
+        // One query for the top 20 (it used to be one query per opted-in student, on every planner load).
+        $entries = DB::table('student_onboarding_profiles as profiles')
+            ->join('users', 'users.id', '=', 'profiles.student_id')
+            ->leftJoin('lesson_completions as completions', fn ($join) => $join->on('completions.user_id', '=', 'profiles.student_id')->where('completions.completed_at', '>=', now()->startOfWeek()))
+            ->leftJoin('lessons', 'lessons.id', '=', 'completions.lesson_id')
+            ->where('profiles.leaderboard_opt_in', true)
+            ->groupBy('profiles.student_id', 'users.name')
+            ->selectRaw('profiles.student_id, users.name, COALESCE(SUM(lessons.duration_minutes), 0) as minutes')
+            ->orderByDesc('minutes')->orderBy('profiles.student_id')->limit(20)->get()
+            ->map(function ($row, $index) use ($viewer) {
+                $parts = preg_split('/\s+/', trim($row->name));
 
-            return ['studentId' => $profile->student_id, 'name' => $parts[0].(isset($parts[1]) ? ' '.mb_substr($parts[1], 0, 1).'.' : ''), 'minutes' => (int) $minutes];
-        })->sortByDesc('minutes')->values()->take(20)->map(fn ($entry, $index) => $entry + ['rank' => $index + 1, 'isCurrentUser' => $entry['studentId'] === $viewer->id])->values();
+                return ['studentId' => (int) $row->student_id, 'name' => $parts[0].(isset($parts[1]) ? ' '.mb_substr($parts[1], 0, 1).'.' : ''), 'minutes' => (int) $row->minutes, 'rank' => $index + 1, 'isCurrentUser' => (int) $row->student_id === $viewer->id];
+            });
 
         return ['enabled' => true, 'entries' => $entries];
     }
