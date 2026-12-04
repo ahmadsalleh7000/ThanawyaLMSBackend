@@ -46,7 +46,9 @@ class LessonResource extends JsonResource
             ? pathinfo($pdfAsset->original_name, PATHINFO_FILENAME)
             : $this->content_pdf_title;
         $workspace = $canAccessContent && $student
-            ? $student->lessonWorkspaceStates()->where('lesson_id', $this->id)->first()
+            ? ($student->relationLoaded('lessonWorkspaceStates')
+                ? $student->lessonWorkspaceStates->firstWhere('lesson_id', $this->id)
+                : $student->lessonWorkspaceStates()->where('lesson_id', $this->id)->first())
             : null;
         $trainings = $canAccessContent && $this->relationLoaded('trainings')
             ? $this->trainings->filter(fn ($training) => $training->status === 'published')
@@ -82,14 +84,17 @@ class LessonResource extends JsonResource
             'practicePassed' => (bool) $workspace?->practice_passed_at,
             'playbackSeconds' => (int) ($workspace?->playback_seconds ?? 0),
         ], 'trainings' => $trainings->map(function ($training) use ($studentId) {
-            $bestAttempt = $studentId
-                ? $training->attempts()
+            // The controller preloads this student's submitted attempts; other callers query.
+            $attempts = $training->relationLoaded('attempts') ? $training->attempts : null;
+            $bestAttempt = ! $studentId ? null : ($attempts
+                ? $attempts->where('student_id', $studentId)->whereNotNull('submitted_at')
+                    ->sortByDesc(fn ($attempt) => [(float) $attempt->score, $attempt->submitted_at?->getTimestamp()])->first()
+                : $training->attempts()
                     ->where('student_id', $studentId)
                     ->whereNotNull('submitted_at')
                     ->orderByDesc('score')
                     ->orderByDesc('submitted_at')
-                    ->first()
-                : null;
+                    ->first());
 
             return [
                 'id' => $training->id,
@@ -100,7 +105,7 @@ class LessonResource extends JsonResource
                 'instructionsEn' => $training->instructions_en,
                 'isRequired' => (bool) $training->is_required,
                 'passingScore' => $training->passing_score,
-                'policy' => $studentId ? app(ExamDeliveryService::class)->state($training, $studentId) : null,
+                'policy' => $studentId ? app(ExamDeliveryService::class)->state($training, $studentId, $attempts) : null,
                 'questionsCount' => $training->question_limit ? min($training->questionSet()->count(), $training->question_limit) : $training->questionSet()->count(),
                 'bestAttempt' => $bestAttempt ? [
                     'id' => $bestAttempt->id,
