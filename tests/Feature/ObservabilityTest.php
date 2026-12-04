@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\PlatformSettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
@@ -17,6 +18,24 @@ use Tests\TestCase;
 class ObservabilityTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_daily_summary_covers_every_request_of_the_day(): void
+    {
+        // 12,000 requests in the last day: more than the 10,000 rows the page used to load.
+        $rows = [];
+        for ($i = 0; $i < 12000; $i++) {
+            $slow = $i < 700;
+            $rows[] = ['route_name' => $slow ? 'api.slow' : 'api.fast', 'method' => 'GET', 'status_code' => $slow && $i < 30 ? 500 : 200, 'duration_ms' => $slow ? 1000 : 10, 'memory_kb' => 1, 'occurred_at' => now()->subHours($slow ? 20 : 1)];
+        }
+        foreach (array_chunk($rows, 500) as $chunk) {
+            DB::table('request_metrics')->insert($chunk);
+        }
+        $admin = User::factory()->create(['role' => 'admin', 'admin_role' => null]);
+
+        $this->actingAs($admin)->get(route('admin.system.observability.index'))->assertOk()
+            ->assertViewHas('summary', fn (array $summary) => $summary['requests'] === 12000 && $summary['errors'] === 30 && $summary['p95'] === 1000)
+            ->assertViewHas('routes', fn ($routes) => $routes->first()['route'] === 'api.slow' && $routes->first()['requests'] === 700);
+    }
 
     public function test_api_and_admin_requests_are_instrumented_without_storing_urls(): void
     {
