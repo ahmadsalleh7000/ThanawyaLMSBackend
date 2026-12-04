@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\ThrottlePerRoute;
 use App\Models\Coupon;
 use App\Models\Course;
 use App\Models\ManualPaymentSubmission;
@@ -10,7 +11,6 @@ use App\Models\PlatformSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -291,7 +291,7 @@ class ManualPaymentWorkflowTest extends TestCase
 
     public function test_dangerous_receipt_extensions_are_rejected_even_with_image_mime(): void
     {
-        $this->withoutMiddleware(ThrottleRequests::class);
+        $this->withoutMiddleware(ThrottlePerRoute::class);
         $student = User::factory()->create(['role' => 'student']);
         $course = $this->course();
         Sanctum::actingAs($student);

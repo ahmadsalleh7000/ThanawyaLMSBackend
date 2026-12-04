@@ -7,6 +7,7 @@ use App\Http\Middleware\EnsureAdminPermission;
 use App\Http\Middleware\EnsurePasswordHasBeenChanged;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\RecordRequestMetrics;
+use App\Http\Middleware\ThrottlePerRoute;
 use App\Services\IncidentService;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
@@ -45,6 +46,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin.permission' => EnsureAdminPermission::class,
             'password.changed' => EnsurePasswordHasBeenChanged::class,
             'role' => EnsureUserHasRole::class,
+            'throttle' => ThrottlePerRoute::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
