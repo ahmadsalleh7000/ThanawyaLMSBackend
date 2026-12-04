@@ -17,7 +17,8 @@ class AccountAnonymizationService
     {
         $attachments = collect();
         $receipts = collect();
-        $processed = DB::transaction(function () use ($deletion, &$attachments, &$receipts): AccountDeletionRequest {
+        $homework = collect();
+        $processed = DB::transaction(function () use ($deletion, &$attachments, &$receipts, &$homework): AccountDeletionRequest {
             $request = AccountDeletionRequest::lockForUpdate()->with('user')->findOrFail($deletion->id);
             if ($request->status !== 'approved' || $request->scheduled_for->isFuture()) {
                 throw ValidationException::withMessages(['deletion' => 'Only approved deletion requests that reached their scheduled date can be processed.']);
@@ -29,6 +30,7 @@ class AccountAnonymizationService
 
             $attachments = SupportTicketMessage::whereHas('ticket', fn ($query) => $query->where('user_id', $user->id))->whereNotNull('attachment_path')->get(['attachment_disk', 'attachment_path']);
             $receipts = ManualPaymentSubmission::where('user_id', $user->id)->whereNull('receipt_deleted_at')->get(['id', 'receipt_disk', 'receipt_path']);
+            $homework = DB::table('assignment_submissions')->where('user_id', $user->id)->whereNotNull('file_path')->pluck('file_path');
 
             DB::table('personal_access_tokens')->where('tokenable_type', $user->getMorphClass())->where('tokenable_id', $user->id)->delete();
             DB::table('sessions')->where('user_id', $user->id)->delete();
@@ -42,6 +44,16 @@ class AccountAnonymizationService
                 ->delete();
             DB::table('notification_deliveries')->where('user_id', $user->id)->delete();
             DB::table('contact_messages')->where('user_id', $user->id)->delete();
+            // Everything the learner wrote or uploaded, and where they logged in from.
+            DB::table('assignment_submissions')->where('user_id', $user->id)->delete();
+            DB::table('lesson_feedback')->where('user_id', $user->id)->delete();
+            DB::table('training_drafts')->where('student_id', $user->id)->delete();
+            DB::table('training_attempts')->where('student_id', $user->id)->delete();
+            DB::table('live_session_attendances')->where('student_id', $user->id)->delete();
+            DB::table('cohort_members')->where('student_id', $user->id)->delete();
+            DB::table('login_events')->where('user_id', $user->id)->orWhere('email', $user->email)->delete();
+            $user->lessonComments()->withTrashed()->update(['content' => '[deleted]']);
+            $user->lessonComments()->delete();
             $user->supportTickets()->delete();
             $user->courseReviews()->delete();
             $user->userNotifications()->delete();
@@ -84,6 +96,7 @@ class AccountAnonymizationService
 
         $attachments->each(fn ($file) => Storage::disk($file->attachment_disk)->delete($file->attachment_path));
         $receipts->each(fn ($file) => Storage::disk($file->receipt_disk)->delete($file->receipt_path));
+        $homework->each(fn ($path) => Storage::disk('local')->delete($path));
 
         return $processed;
     }

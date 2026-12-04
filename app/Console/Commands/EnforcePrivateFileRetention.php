@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\LoginEvent;
 use App\Models\ManualPaymentSubmission;
 use App\Models\SystemBackup;
 use App\Services\PlatformSettingsService;
@@ -12,7 +13,7 @@ class EnforcePrivateFileRetention extends Command
 {
     protected $signature = 'system:enforce-retention';
 
-    protected $description = 'Delete expired private receipts and prune backup files according to policy';
+    protected $description = 'Delete expired private receipts, old login records and backup files according to policy';
 
     public function handle(PlatformSettingsService $settings): int
     {
@@ -30,7 +31,8 @@ class EnforcePrivateFileRetention extends Command
             $backup->update(['status' => 'pruned', 'path' => null]);
             $backups++;
         });
-        $this->info("Deleted {$receipts} receipts and pruned {$backups} backups.");
+        $logins = LoginEvent::where('occurred_at', '<', now()->subDays((int) config('privacy.login_event_retention_days')))->delete();
+        $this->info("Deleted {$receipts} receipts, pruned {$backups} backups and {$logins} old login records.");
 
         return self::SUCCESS;
     }

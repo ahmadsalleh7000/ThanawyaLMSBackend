@@ -9,6 +9,7 @@ use App\Models\Invoice;
 use App\Models\ManualPaymentSubmission;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -75,6 +76,13 @@ class AccountPrivacyTest extends TestCase
         Invoice::create(['number' => 'INV-PRIVACY-1', 'order_id' => $order->id, 'buyer_name' => $student->name, 'buyer_email' => $student->email, 'line_items' => [['name' => 'Course']], 'subtotal' => 350, 'discount' => 0, 'total' => 350, 'currency' => 'EGP', 'issued_at' => now()]);
         Storage::disk('local')->put('payment-receipts/privacy.jpg', 'receipt');
         ManualPaymentSubmission::create(['order_id' => $order->id, 'user_id' => $student->id, 'channel' => 'instapay', 'transaction_id' => 'PRIVACY-REF', 'sender_identifier' => 'private@instapay', 'transferred_at' => now(), 'submitted_amount' => 350, 'receipt_path' => 'payment-receipts/privacy.jpg', 'receipt_original_name' => 'privacy.jpg', 'receipt_mime' => 'image/jpeg', 'receipt_size' => 7, 'receipt_sha256' => hash('sha256', 'receipt'), 'status' => 'approved']);
+        // What the learner wrote or uploaded, and where they logged in from.
+        Storage::disk('local')->put('assignment-submissions/privacy.pdf', 'homework');
+        $assignmentId = DB::table('assignments')->insertGetId(['lesson_id' => $lesson->id, 'title' => 'Homework']);
+        DB::table('assignment_submissions')->insert(['assignment_id' => $assignmentId, 'user_id' => $student->id, 'body' => 'My essay', 'file_path' => 'assignment-submissions/privacy.pdf', 'submitted_at' => now()]);
+        DB::table('lesson_feedback')->insert(['lesson_id' => $lesson->id, 'user_id' => $student->id, 'rating' => 4, 'comment' => 'Personal note']);
+        DB::table('lesson_comments')->insert(['lesson_id' => $lesson->id, 'user_id' => $student->id, 'content' => 'My phone is 0100']);
+        DB::table('login_events')->insert(['user_id' => $student->id, 'email' => $student->email, 'successful' => true, 'ip_address' => '203.0.113.7', 'occurred_at' => now()]);
         $deletion = AccountDeletionRequest::create(['user_id' => $student->id, 'status' => 'pending', 'reason' => 'Delete my account', 'scheduled_for' => now()->subMinute(), 'policy_version' => config('privacy.policy_version')]);
         $admin = User::factory()->create(['role' => 'admin', 'admin_role' => 'super_admin']);
 
@@ -96,6 +104,11 @@ class AccountPrivacyTest extends TestCase
         $this->assertDatabaseHas('orders', ['id' => $order->id]);
         $this->assertDatabaseHas('invoices', ['order_id' => $order->id]);
         Storage::disk('local')->assertMissing('payment-receipts/privacy.jpg');
+        Storage::disk('local')->assertMissing('assignment-submissions/privacy.pdf');
+        $this->assertDatabaseMissing('assignment_submissions', ['user_id' => $student->id]);
+        $this->assertDatabaseMissing('lesson_feedback', ['user_id' => $student->id]);
+        $this->assertDatabaseMissing('login_events', ['user_id' => $student->id]);
+        $this->assertDatabaseMissing('lesson_comments', ['content' => 'My phone is 0100']);
 
         $deletion->update(['legal_records_until' => now()->subMinute()]);
         $this->artisan('privacy:prune-legal-records')->assertSuccessful();
@@ -115,5 +128,18 @@ class AccountPrivacyTest extends TestCase
             ->assertJsonPath('data.status', 'rejected')
             ->assertJsonPath('data.reviewNote', 'An unresolved payment dispute requires follow-up.')
             ->assertJsonPath('data.retention.financialRecordYears', 7);
+    }
+
+    public function test_retention_prunes_old_login_records(): void
+    {
+        DB::table('login_events')->insert([
+            ['email' => 'old@example.com', 'successful' => false, 'ip_address' => '203.0.113.8', 'occurred_at' => now()->subDays(181)],
+            ['email' => 'new@example.com', 'successful' => false, 'ip_address' => '203.0.113.9', 'occurred_at' => now()->subDays(5)],
+        ]);
+
+        $this->artisan('system:enforce-retention')->assertSuccessful();
+
+        $this->assertDatabaseMissing('login_events', ['email' => 'old@example.com']);
+        $this->assertDatabaseHas('login_events', ['email' => 'new@example.com']);
     }
 }
