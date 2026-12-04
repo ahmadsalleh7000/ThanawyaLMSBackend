@@ -10,6 +10,7 @@ use App\Models\ScheduledCourseAction;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Services\PlatformSettingsService;
+use App\Support\Csv;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -50,11 +51,11 @@ class AdminSystemController extends Controller
     public function auditExport(Request $request): StreamedResponse
     {
         return response()->streamDownload(function () use ($request): void {
-            $output = fopen('php://output', 'w');
-            fputcsv($output, ['Date', 'Administrator', 'Action', 'Resource type', 'Resource ID', 'IP address']);
+            $output = Csv::open();
+            Csv::row($output, ['Date', 'Administrator', 'Action', 'Resource type', 'Resource ID', 'IP address']);
             $this->auditQuery($request)->with('user:id,name')->chunk(500, function ($logs) use ($output): void {
                 foreach ($logs as $log) {
-                    fputcsv($output, [$log->created_at->toISOString(), $log->user?->name, $log->action, $log->auditable_type, $log->auditable_id, $log->ip_address]);
+                    Csv::row($output, [$log->created_at->toISOString(), $log->user?->name, $log->action, $log->auditable_type, $log->auditable_id, $log->ip_address]);
                 }
             });
             fclose($output);

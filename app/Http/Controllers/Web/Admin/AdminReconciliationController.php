@@ -8,6 +8,7 @@ use App\Models\ReconciliationAlert;
 use App\Services\AuditService;
 use App\Services\PaymentReconciliationService;
 use App\Services\PlatformSettingsService;
+use App\Support\Csv;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -78,11 +79,11 @@ class AdminReconciliationController extends Controller
         $period->load('lines');
 
         return response()->streamDownload(function () use ($period): void {
-            $output = fopen('php://output', 'w');
-            fputcsv($output, ['Period', $period->name, 'From', $period->starts_on->toDateString(), 'To', $period->ends_on->toDateString(), 'Status', $period->status]);
-            fputcsv($output, ['Channel', 'Approved count', 'Expected inflow', 'Refund count', 'Expected refunds', 'Statement inflow', 'Statement refunds', 'Net variance', 'Note']);
+            $output = Csv::open();
+            Csv::row($output, ['Period', $period->name, 'From', $period->starts_on->toDateString(), 'To', $period->ends_on->toDateString(), 'Status', $period->status]);
+            Csv::row($output, ['Channel', 'Approved count', 'Expected inflow', 'Refund count', 'Expected refunds', 'Statement inflow', 'Statement refunds', 'Net variance', 'Note']);
             foreach ($period->lines as $line) {
-                fputcsv($output, [$line->channel, $line->approved_count, $line->expected_inflow, $line->refund_count, $line->expected_refunds, $line->actual_inflow, $line->actual_refunds, $line->variance, $line->note]);
+                Csv::row($output, [$line->channel, $line->approved_count, $line->expected_inflow, $line->refund_count, $line->expected_refunds, $line->actual_inflow, $line->actual_refunds, $line->variance, $line->note]);
             }
             fclose($output);
         }, 'reconciliation-'.$period->id.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);

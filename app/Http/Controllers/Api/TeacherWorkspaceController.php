@@ -20,6 +20,7 @@ use App\Services\AssignmentWorkflowService;
 use App\Services\AuditService;
 use App\Services\ExamGradingService;
 use App\Services\StudentContentAccessService;
+use App\Support\Csv;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -298,14 +299,13 @@ class TeacherWorkspaceController extends Controller
             ->groupBy(fn (AssignmentSubmission $submission) => $submission->user_id.'-'.$submission->assignment_id);
 
         return response()->streamDownload(function () use ($learners, $attempts, $assignments, $assignmentSubmissions): void {
-            $handle = fopen('php://output', 'w');
-            fwrite($handle, "\xEF\xBB\xBF");
-            fputcsv($handle, ['Student ID', 'Student name', 'Email', 'Attempts', 'Latest score', 'Passed', 'Submitted at', 'Assignments submitted', 'Assignments graded', 'Assignment average']);
+            $handle = Csv::open();
+            Csv::row($handle, ['Student ID', 'Student name', 'Email', 'Attempts', 'Latest score', 'Passed', 'Submitted at', 'Assignments submitted', 'Assignments graded', 'Assignment average']);
             foreach ($learners as $learner) {
                 $attempt = $attempts->get($learner->id)?->first();
                 $outcomes = $assignments->map(fn (Assignment $assignment) => $assignmentSubmissions->get($learner->id.'-'.$assignment->id)?->first())->filter();
                 $gradedScores = $outcomes->whereNotNull('score')->pluck('score');
-                fputcsv($handle, [
+                Csv::row($handle, [
                     $learner->id,
                     $learner->name,
                     $learner->email,

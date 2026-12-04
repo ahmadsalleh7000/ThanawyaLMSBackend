@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\AuditService;
 use App\Services\OrderRefundService;
+use App\Support\Csv;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -56,11 +57,11 @@ class AdminOrderController extends Controller
         $fileName = 'orders-'.now()->format('Y-m-d-His').'.csv';
 
         return response()->streamDownload(function () use ($request): void {
-            $output = fopen('php://output', 'w');
-            fputcsv($output, ['Order ID', 'Student', 'Email', 'Product', 'Amount', 'Currency', 'Status', 'Provider', 'Created At']);
+            $output = Csv::open();
+            Csv::row($output, ['Order ID', 'Student', 'Email', 'Product', 'Amount', 'Currency', 'Status', 'Provider', 'Created At']);
             $this->filtered($request)->with(['user:id,name,email', 'course:id,title_en', 'bundle:id,name_en', 'subscriptionPlan:id,name_en'])->latest()->chunk(500, function ($orders) use ($output): void {
                 foreach ($orders as $order) {
-                    fputcsv($output, [$order->public_id, $order->user->name, $order->user->email, $order->subscriptionPlan?->name_en ?? $order->bundle?->name_en ?? $order->course?->title_en ?? 'General order', $order->amount, $order->currency, $order->status, $order->payment_provider, $order->created_at->toISOString()]);
+                    Csv::row($output, [$order->public_id, $order->user->name, $order->user->email, $order->subscriptionPlan?->name_en ?? $order->bundle?->name_en ?? $order->course?->title_en ?? 'General order', $order->amount, $order->currency, $order->status, $order->payment_provider, $order->created_at->toISOString()]);
                 }
             });
             fclose($output);

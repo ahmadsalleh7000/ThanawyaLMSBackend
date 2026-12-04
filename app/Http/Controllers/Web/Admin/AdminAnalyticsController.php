@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\AnalyticsReportService;
+use App\Support\Csv;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -21,10 +22,10 @@ class AdminAnalyticsController extends Controller
         $report = $analytics->generate($this->days($request));
 
         return response()->streamDownload(function () use ($report): void {
-            $output = fopen('php://output', 'w');
-            fputcsv($output, ['Date', 'Enrollments', 'Lesson completions', 'Revenue'], ',', '"', '\\');
+            $output = Csv::open();
+            Csv::row($output, ['Date', 'Enrollments', 'Lesson completions', 'Revenue']);
             foreach ($report['trend'] as $point) {
-                fputcsv($output, [$point['date']->toDateString(), $point['enrollments'], $point['completions'], $point['revenue']], ',', '"', '\\');
+                Csv::row($output, [$point['date']->toDateString(), $point['enrollments'], $point['completions'], $point['revenue']]);
             }
             fclose($output);
         }, 'analytics-'.$report['period']['start']->toDateString().'-'.$report['period']['end']->toDateString().'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);

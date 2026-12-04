@@ -11,6 +11,7 @@ use App\Services\GuardianWhatsAppHandoffService;
 use App\Services\ManualPaymentReviewService;
 use App\Services\ManualWhatsAppDeliveryService;
 use App\Services\StudentWhatsAppHandoffService;
+use App\Support\Csv;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -56,11 +57,11 @@ class AdminManualPaymentController extends Controller
         abort_unless($request->user()->hasAdminPermission('finance.export'), 403);
 
         return response()->streamDownload(function () use ($request): void {
-            $output = fopen('php://output', 'w');
-            fputcsv($output, ['Submitted at', 'Student', 'Email', 'Order', 'Channel', 'Transaction ID', 'Sender', 'Expected amount', 'Submitted amount', 'Status', 'Reviewer', 'Reviewed at']);
+            $output = Csv::open();
+            Csv::row($output, ['Submitted at', 'Student', 'Email', 'Order', 'Channel', 'Transaction ID', 'Sender', 'Expected amount', 'Submitted amount', 'Status', 'Reviewer', 'Reviewed at']);
             $this->filtered($request)->with(['order', 'user:id,name,email', 'reviewer:id,name'])->latest()->chunk(500, function ($items) use ($output): void {
                 foreach ($items as $item) {
-                    fputcsv($output, [$item->created_at->toISOString(), $item->user->name, $item->user->email, $item->order->public_id, $item->channel, $item->transaction_id, $item->sender_identifier, $item->order->amount, $item->submitted_amount, $item->status, $item->reviewer?->name, $item->reviewed_at?->toISOString()]);
+                    Csv::row($output, [$item->created_at->toISOString(), $item->user->name, $item->user->email, $item->order->public_id, $item->channel, $item->transaction_id, $item->sender_identifier, $item->order->amount, $item->submitted_amount, $item->status, $item->reviewer?->name, $item->reviewed_at?->toISOString()]);
                 }
             });
             fclose($output);
