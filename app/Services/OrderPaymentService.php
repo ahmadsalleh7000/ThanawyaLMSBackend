@@ -11,6 +11,17 @@ class OrderPaymentService
 {
     public function __construct(private readonly EnrollmentLifecycleService $enrollments, private readonly InvoiceService $invoices, private readonly EmailDeliveryService $emails, private readonly GuardianAccountProvisioningService $guardians, private readonly StudentSubscriptionService $subscriptions) {}
 
+    /** A Stripe checkout session proves payment only if it is paid and matches the order exactly. */
+    public function stripeSessionPaysFor(array $session, Order $order): bool
+    {
+        return ($session['payment_status'] ?? null) === 'paid'
+            && ($session['metadata']['order_id'] ?? null) === $order->public_id
+            && ($session['metadata']['user_id'] ?? null) === (string) $order->user_id
+            && (! isset($session['metadata']['beneficiary_user_id']) || $session['metadata']['beneficiary_user_id'] === (string) $order->beneficiary_user_id)
+            && ($session['amount_total'] ?? -1) === (int) round((float) $order->amount * 100)
+            && strtoupper($session['currency'] ?? '') === $order->currency;
+    }
+
     public function complete(Order $order, ?string $providerPaymentId, array $payload): Order
     {
         return DB::transaction(function () use ($order, $providerPaymentId, $payload) {

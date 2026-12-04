@@ -136,16 +136,7 @@ class PaymentController extends Controller
         if ($order->status !== 'completed') {
             if ($order->payment_provider === 'stripe') {
                 $session = $this->stripe()->get('/checkout/sessions/'.$order->provider_session_id)->throw()->json();
-                abort_unless(
-                    ($session['payment_status'] ?? null) === 'paid'
-                    && ($session['metadata']['order_id'] ?? null) === $order->public_id
-                    && ($session['metadata']['user_id'] ?? null) === (string) $request->user()->id
-                    && (! isset($session['metadata']['beneficiary_user_id']) || $session['metadata']['beneficiary_user_id'] === (string) $order->beneficiary_user_id)
-                    && ($session['amount_total'] ?? -1) === (int) round((float) $order->amount * 100)
-                    && strtoupper($session['currency'] ?? '') === $order->currency,
-                    409,
-                    'Payment has not been verified.',
-                );
+                abort_unless($payments->stripeSessionPaysFor($session, $order), 409, 'Payment has not been verified.');
                 $providerPaymentId = $session['payment_intent'] ?? null;
                 $payload = ['payment_status' => $session['payment_status'], 'amount_total' => $session['amount_total'], 'currency' => $session['currency']];
             } elseif ($order->payment_provider === 'local') {
