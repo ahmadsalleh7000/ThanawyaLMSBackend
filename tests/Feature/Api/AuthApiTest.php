@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\PlatformSetting;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
+use App\Notifications\QueuedResetPassword;
 use App\Notifications\QueuedVerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -416,5 +417,19 @@ class AuthApiTest extends TestCase
             'instructor_en' => 'Ahmed',
             'is_published' => true,
         ]);
+    }
+
+    public function test_password_reset_and_verification_emails_are_written_in_arabic(): void
+    {
+        $user = User::factory()->create(['role' => 'student']);
+        app()->setLocale('ar');
+
+        $reset = (new QueuedResetPassword('token'))->toMail($user);
+        $verify = (new QueuedVerifyEmail)->toMail($user);
+
+        $this->assertSame('أعد تعيين كلمة المرور', $reset->subject);
+        $this->assertSame('إعادة تعيين كلمة المرور', $reset->actionText);
+        $this->assertSame('أكّد بريدك الإلكتروني', $verify->subject);
+        $this->assertSame('تأكيد البريد الإلكتروني', $verify->actionText);
     }
 }
