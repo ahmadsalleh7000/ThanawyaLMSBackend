@@ -5,12 +5,15 @@ namespace App\Providers;
 use App\Contracts\GuardianInvitationTransport;
 use App\Services\ConfiguredGuardianInvitationTransport;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -26,6 +29,12 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         TrustProxies::at(config('security.trusted_proxies', []));
+        // A school lab or a carrier's shared address puts many students behind one IP: limit guessing
+        // per account, and keep a looser per-IP cap so one address still can't try thousands of accounts.
+        RateLimiter::for('login', fn (Request $request) => [
+            Limit::perMinute(10)->by('account|'.mb_strtolower(trim((string) ($request->input('identity') ?: $request->input('email')))).'|'.$request->ip()),
+            Limit::perMinute(100)->by('ip|'.$request->ip()),
+        ]);
 
         View::composer('admin.layout', function ($view): void {
             $admin = auth()->user();

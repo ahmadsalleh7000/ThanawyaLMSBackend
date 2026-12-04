@@ -58,7 +58,7 @@ Route::post('/auth/register/promo-code', [AuthController::class, 'quoteRegistrat
 Route::get('/auth/registration-options', RegistrationOptionsController::class)->middleware('throttle:30,1');
 Route::get('/auth/guardian-invitations/{token}', [GuardianInvitationController::class, 'show'])->middleware('throttle:20,1');
 Route::post('/auth/guardian-invitations/{token}/accept', [GuardianInvitationController::class, 'accept'])->middleware('throttle:5,10');
-Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
 Route::post('/auth/forgot-password', [AccountRecoveryController::class, 'forgotPassword'])->middleware('throttle:5,1');
 Route::post('/auth/reset-password', [AccountRecoveryController::class, 'resetPassword'])->middleware('throttle:5,1');
 Route::get('/auth/email/verify/{id}/{hash}', [AccountRecoveryController::class, 'verifyEmail'])->middleware(['signed', 'throttle:10,1'])->name('verification.verify');

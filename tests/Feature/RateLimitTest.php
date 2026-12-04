@@ -23,4 +23,18 @@ class RateLimitTest extends TestCase
         // Login's own limit (10 per minute) still applies.
         $login()->assertTooManyRequests();
     }
+
+    public function test_login_is_limited_per_account_so_a_shared_ip_does_not_lock_out_a_class(): void
+    {
+        $login = fn (string $email) => $this->postJson('/api/auth/login', ['email' => $email, 'password' => 'wrong-password']);
+        for ($i = 0; $i < 10; $i++) {
+            $login('guessed@example.com')->assertUnprocessable();
+        }
+        $login('guessed@example.com')->assertTooManyRequests();
+
+        // Classmates behind the same address can still sign in.
+        for ($student = 1; $student <= 30; $student++) {
+            $login("student{$student}@example.com")->assertUnprocessable();
+        }
+    }
 }
