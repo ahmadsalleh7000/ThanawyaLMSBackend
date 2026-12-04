@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Coupon;
 use App\Models\Course;
 use App\Models\ManualPaymentSubmission;
 use App\Models\PlatformSetting;
@@ -382,6 +383,33 @@ class ManualPaymentWorkflowTest extends TestCase
         ]);
         $this->assertDatabaseCount('enrollments', 1);
         $this->assertDatabaseCount('invoices', 1);
+    }
+
+    public function test_rejected_payment_releases_its_coupon_for_reuse(): void
+    {
+        $student = User::factory()->create(['role' => 'student']);
+        $course = $this->course();
+        Coupon::create(['code' => 'ONCE50', 'type' => 'fixed', 'value' => 50, 'minimum_amount' => 0, 'max_per_user' => 1, 'is_active' => true]);
+        Sanctum::actingAs($student);
+        $session = $this->postJson('/api/payments/checkout', ['course_id' => $course->id, 'coupon_code' => 'once50', 'payment_method' => 'instapay'])
+            ->assertCreated()->json('session_id');
+        $this->post('/api/payments/manual/submit', [
+            'session_id' => $session, 'channel' => 'instapay', 'transaction_id' => 'IPN-2026-55501',
+            'sender_identifier' => 'ahmed@instapay', 'transferred_at' => now()->subMinute()->toDateTimeString(),
+            'submitted_amount' => 300, 'receipt' => UploadedFile::fake()->image('receipt.jpg'),
+        ], ['Accept' => 'application/json'])->assertCreated();
+        $submission = ManualPaymentSubmission::firstOrFail();
+        $this->assertDatabaseHas('coupon_redemptions', ['order_id' => $submission->order_id, 'status' => 'reserved']);
+
+        $finance = User::factory()->create(['role' => 'admin', 'admin_role' => 'finance_manager']);
+        $this->actingAs($finance)->post(route('admin.payment-reviews.review', $submission), ['decision' => 'rejected', 'review_note' => 'The receipt does not match the transfer.'])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('coupon_redemptions', ['order_id' => $submission->order_id, 'status' => 'released']);
+        // The one-per-account coupon works again on a new order.
+        Sanctum::actingAs($student);
+        $this->postJson('/api/payments/checkout', ['course_id' => $course->id, 'coupon_code' => 'once50', 'payment_method' => 'instapay'])
+            ->assertCreated();
     }
 
     private function course(string $id = 'manual-course'): Course

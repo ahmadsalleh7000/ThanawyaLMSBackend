@@ -49,6 +49,11 @@ class ManualPaymentReviewService
                 'status' => $status === 'needs_information' ? 'needs_information' : 'rejected',
                 'assignment_status' => $status === 'needs_information' ? 'pending' : 'not_assigned',
             ]);
+            // A rejected order is final: free its coupon so it stops counting against the limits
+            // (expiry does the same). "Needs information" keeps it for the resubmission.
+            if ($status === 'rejected') {
+                $locked->order->redemption?->update(['status' => 'released']);
+            }
             if ($locked->order->product_type === 'subscription' && $status === 'rejected' && ($locked->order->provider_payload['source'] ?? null) !== 'subscription_renewal') {
                 $user = $locked->user;
                 if (! $user->registrationStatus()->canTransitionTo(RegistrationStatus::Rejected)) {
