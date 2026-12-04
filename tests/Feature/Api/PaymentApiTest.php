@@ -259,6 +259,20 @@ class PaymentApiTest extends TestCase
         $this->assertDatabaseHas('enrollments', ['user_id' => $student->id, 'course_id' => $course->id]);
     }
 
+    public function test_stripe_webhook_accepts_any_signature_while_a_secret_is_rotated(): void
+    {
+        config(['payments.stripe.webhook_secret' => 'whsec_example']);
+        $payload = json_encode(['type' => 'payment_intent.created'], JSON_THROW_ON_ERROR);
+        $timestamp = time();
+        $valid = hash_hmac('sha256', $timestamp.'.'.$payload, 'whsec_example');
+        $old = hash_hmac('sha256', $timestamp.'.'.$payload, 'whsec_old');
+
+        foreach (["t={$timestamp},v1={$valid},v1={$old}", "t={$timestamp},v1={$old},v1={$valid}"] as $header) {
+            $this->call('POST', '/api/payments/webhooks/stripe', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_STRIPE_SIGNATURE' => $header], $payload)
+                ->assertOk();
+        }
+    }
+
     public function test_stripe_webhook_rejects_invalid_signatures(): void
     {
         config(['payments.stripe.webhook_secret' => 'whsec_example']);

@@ -19,16 +19,7 @@ class StripeWebhookController extends Controller
         if (($event['type'] ?? null) === 'checkout.session.completed') {
             $session = $event['data']['object'] ?? [];
             $order = Order::where('provider_session_id', $session['id'] ?? '')->firstOrFail();
-            abort_unless(
-                ($session['payment_status'] ?? null) === 'paid'
-                && ($session['metadata']['order_id'] ?? null) === $order->public_id
-                && ($session['metadata']['user_id'] ?? null) === (string) $order->user_id
-                && (! isset($session['metadata']['beneficiary_user_id']) || $session['metadata']['beneficiary_user_id'] === (string) $order->beneficiary_user_id)
-                && ($session['amount_total'] ?? -1) === (int) round((float) $order->amount * 100)
-                && strtoupper($session['currency'] ?? '') === $order->currency,
-                409,
-                'Payment data does not match the order.',
-            );
+            abort_unless($payments->stripeSessionPaysFor($session, $order), 409, 'Payment data does not match the order.');
             $payments->complete($order, $session['payment_intent'] ?? null, ['stripe_event_id' => $event['id'] ?? null]);
         }
 
@@ -39,9 +30,17 @@ class StripeWebhookController extends Controller
     {
         $secret = config('payments.stripe.webhook_secret');
         abort_unless($secret, 503, 'Stripe webhook is not configured.');
-        parse_str(str_replace(',', '&', $header), $parts);
-        $timestamp = isset($parts['t']) ? (int) $parts['t'] : 0;
-        $signatures = array_filter((array) ($parts['v1'] ?? []));
+        // Not parse_str: it keeps only the last of repeated "v1" keys, and Stripe sends one per secret while a secret is rotated.
+        $timestamp = 0;
+        $signatures = [];
+        foreach (explode(',', $header) as $part) {
+            [$key, $value] = array_pad(explode('=', trim($part), 2), 2, '');
+            if ($key === 't') {
+                $timestamp = (int) $value;
+            } elseif ($key === 'v1' && $value !== '') {
+                $signatures[] = $value;
+            }
+        }
         abort_if(abs(time() - $timestamp) > 300, 400, 'Expired Stripe signature.');
         $expected = hash_hmac('sha256', $timestamp.'.'.$payload, $secret);
         abort_unless(collect($signatures)->contains(fn ($signature) => hash_equals($expected, $signature)), 400, 'Invalid Stripe signature.');
