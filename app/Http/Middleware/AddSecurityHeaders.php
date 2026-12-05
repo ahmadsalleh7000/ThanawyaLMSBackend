@@ -21,7 +21,7 @@ class AddSecurityHeaders
 
         if ($request->routeIs('media.stream')) {
             $response->headers->remove('X-Frame-Options');
-            $response->headers->set('Content-Security-Policy', "frame-ancestors 'self' ".$this->frontendOrigin());
+            $response->headers->set('Content-Security-Policy', "frame-ancestors 'self' ".$this->frontendOrigins());
         }
 
         if (str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')) {
@@ -40,10 +40,11 @@ class AddSecurityHeaders
         return $response;
     }
 
-    private function frontendOrigin(): string
+    /** Every trusted frontend origin (FRONTEND_URL plus CORS_EXTRA_ORIGINS) may embed lesson media. */
+    private function frontendOrigins(): string
     {
-        $frontendUrl = (string) config('cors.allowed_origins.0', config('payments.frontend_url'));
+        $origins = config('cors.allowed_origins') ?: [config('payments.frontend_url')];
 
-        return rtrim($frontendUrl, '/');
+        return implode(' ', array_map(fn ($origin) => rtrim((string) $origin, '/'), $origins));
     }
 }

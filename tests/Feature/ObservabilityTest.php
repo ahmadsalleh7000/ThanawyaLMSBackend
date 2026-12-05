@@ -113,10 +113,12 @@ class ObservabilityTest extends TestCase
             'size_bytes' => 8,
         ]);
 
+        config(['cors.allowed_origins' => ['http://localhost:3000', 'http://localhost:3001/']]);
+
         $this->get(URL::temporarySignedRoute('media.stream', now()->addMinute(), ['media' => $media->id]))
             ->assertOk()
             ->assertHeaderMissing('X-Frame-Options')
-            ->assertHeader('Content-Security-Policy', "frame-ancestors 'self' http://localhost:3000");
+            ->assertHeader('Content-Security-Policy', "frame-ancestors 'self' http://localhost:3000 http://localhost:3001");
     }
 
     public function test_html_responses_receive_csp_and_admin_responses_are_not_cacheable(): void

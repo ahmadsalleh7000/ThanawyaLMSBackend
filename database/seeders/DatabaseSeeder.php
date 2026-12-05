@@ -16,6 +16,7 @@ class DatabaseSeeder extends Seeder
 
         $this->call([
             LocalDevelopmentSeeder::class,
+            LocalLessonContentSeeder::class,
         ]);
     }
 }
