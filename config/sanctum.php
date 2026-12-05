@@ -22,7 +22,9 @@ return [
     // stateful and every client keeps using bearer tokens exactly as before.
     'stateful' => ! env('SANCTUM_SPA_COOKIES', false) ? [] : explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
         '%s%s',
-        'localhost,localhost:3000,127.0.0.1,127.0.0.1:3000,127.0.0.1:8000,::1',
+        // Local default: any port on localhost/127.0.0.1, so a dev server that moved to 3001 still
+        // signs in. Production must set SANCTUM_STATEFUL_DOMAINS explicitly.
+        'localhost,localhost:*,127.0.0.1,127.0.0.1:*,::1',
         Sanctum::currentApplicationUrlWithPort(),
         // Sanctum::currentRequestHost(),
     ))),
