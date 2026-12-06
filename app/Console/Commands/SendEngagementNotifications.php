@@ -19,7 +19,7 @@ class SendEngagementNotifications extends Command
         NotificationPreference::with('user')->chunkById(100, function ($preferences) use (&$sent): void {
             foreach ($preferences as $preference) {
                 $now = now($preference->timezone);
-                if ($this->isQuiet($preference, $now)) {
+                if ($preference->isQuietAt($now)) {
                     continue;
                 }
                 if ($preference->user->role === User::ROLE_STUDENT) {
@@ -81,17 +81,5 @@ class SendEngagementNotifications extends Command
         $preference->update(['last_parent_summary_at' => now()]);
 
         return 1;
-    }
-
-    private function isQuiet(NotificationPreference $preference, Carbon $now): bool
-    {
-        if (! $preference->quiet_hours_enabled) {
-            return false;
-        }
-        $time = $now->format('H:i');
-        $start = substr($preference->quiet_hours_start, 0, 5);
-        $end = substr($preference->quiet_hours_end, 0, 5);
-
-        return $start <= $end ? $time >= $start && $time < $end : $time >= $start || $time < $end;
     }
 }

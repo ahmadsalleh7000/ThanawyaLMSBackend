@@ -39,6 +39,7 @@ class AnnouncementDeliveryService
             });
             $announcement->update(['status' => 'published', 'published_at' => now()]);
         });
+        app(PushNotificationService::class)->queueForAnnouncement($announcement);
 
         return $delivered;
     }
