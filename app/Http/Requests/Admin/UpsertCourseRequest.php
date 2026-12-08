@@ -40,6 +40,7 @@ class UpsertCourseRequest extends FormRequest
             'price' => [$presence, 'numeric', 'min:0', 'max:999999.99'],
             'instructor' => [$presence, 'string', 'max:255'],
             'instructor_en' => [$presence, 'string', 'max:255'],
+            'allow_offline_download' => ['sometimes', 'boolean'],
             'instructor_profile_id' => ['nullable', 'integer', 'exists:instructor_profiles,id'],
         ];
     }

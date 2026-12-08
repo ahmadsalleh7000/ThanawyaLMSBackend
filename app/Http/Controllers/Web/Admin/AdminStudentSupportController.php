@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\OfflineAccessGrant;
 use App\Models\StudentSupportActivity;
 use App\Models\StudentSupportCase;
 use App\Models\User;
@@ -35,6 +36,7 @@ class AdminStudentSupportController extends Controller
     {
         return view('admin.support.show', [
             'case' => $case->load(['student.linkedParents:id,name,email', 'student.enrollments.course:id,title', 'assignee:id,name', 'activities.creator:id,name']),
+            'offlineGrants' => OfflineAccessGrant::where('user_id', $case->student_id)->with('course:id,title')->latest('confirmed_at')->get(),
             'staff' => User::where('role', User::ROLE_ADMIN)->where('is_active', true)->orderBy('name')->get(['id', 'name', 'admin_role']),
         ]);
     }

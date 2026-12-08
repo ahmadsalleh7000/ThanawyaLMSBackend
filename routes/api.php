@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\ManualPaymentController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\NotificationPreferenceController;
+use App\Http\Controllers\Api\OfflineController;
 use App\Http\Controllers\Api\ParentStudentController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\PushDeviceController;
@@ -208,6 +209,16 @@ Route::middleware(['auth:sanctum', 'active', 'password.changed'])->group(functio
         Route::get('/students/{student}', [ParentStudentController::class, 'show']);
         Route::get('/students/{student}/assignments', [ParentStudentController::class, 'assignments']);
         Route::get('/students/{student}/attendance', [ParentStudentController::class, 'attendance']);
+    });
+    Route::middleware('role:student')->prefix('offline')->group(function () {
+        Route::get('/courses/{course}/manifest', [OfflineController::class, 'manifest'])->middleware('throttle:60,1');
+        Route::post('/lessons/{lesson}/downloads', [OfflineController::class, 'startDownload'])->whereNumber('lesson')->middleware('throttle:120,1');
+        Route::post('/downloads/{session}/links', [OfflineController::class, 'freshLinks'])->whereUuid('session')->middleware('throttle:120,1');
+        Route::post('/downloads/{session}/complete', [OfflineController::class, 'completeDownload'])->whereUuid('session')->middleware('throttle:120,1');
+        // Without `active`: an account that lost its eligibility must still learn that its downloads have to go.
+        Route::post('/check', [OfflineController::class, 'check'])->withoutMiddleware('active')->middleware('throttle:30,1');
+        Route::post('/lessons/{lesson}/practice/{training}/packages', [OfflineController::class, 'createPracticePackage'])->whereNumber(['lesson', 'training'])->middleware('throttle:60,1');
+        Route::post('/practice-packages/{package}/submissions', [OfflineController::class, 'submitPractice'])->whereUuid('package')->middleware('throttle:60,1');
     });
     Route::middleware('role:student')->prefix('student')->group(function () {
         Route::get('/guardian-invitations', [GuardianInvitationController::class, 'studentIndex']);

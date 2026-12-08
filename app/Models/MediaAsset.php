@@ -13,6 +13,15 @@ class MediaAsset extends Model
         return ['available_from' => 'datetime', 'available_until' => 'datetime'];
     }
 
+    /** Published, inside its dates, and its library file is ready. Load libraryItem first for lists. */
+    public function isAvailable(): bool
+    {
+        return $this->status === 'published'
+            && ! $this->available_from?->isFuture()
+            && ! $this->available_until?->isPast()
+            && (! $this->libraryItem || ($this->libraryItem->processing_status === 'ready' && ! $this->libraryItem->archived_at));
+    }
+
     public function lesson()
     {
         return $this->belongsTo(Lesson::class);

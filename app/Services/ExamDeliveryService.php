@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\Assessment;
 use App\Models\AssessmentQuestion;
+use App\Models\Lesson;
 use App\Models\Training;
+use App\Models\User;
 use Illuminate\Support\Collection;
 
 class ExamDeliveryService
@@ -43,8 +45,47 @@ class ExamDeliveryService
         abort_unless($state['canAttempt'], 422, match ($state['blockedReason']) {
             'attempt_limit' => __('No attempts remaining.'),
             'already_passed' => __('Retakes after passing are disabled.'),
-            default => 'Wait until '.$state['retryAvailableAt'].' before retrying.',
+            default => __('Wait until :time before retrying.', ['time' => $state['retryAvailableAt']]),
         });
+    }
+
+    public function ensurePracticeOpen(Training $training, Lesson $lesson, User $student, ?int $draftId = null): void
+    {
+        abort_unless($training->trainable_type === Lesson::class && (int) $training->trainable_id === (int) $lesson->id, 404);
+        abort_unless($training->status === 'published', 404);
+        abort_if($training->available_from?->isFuture(), 403, 'Practice is not available yet.');
+        abort_if($training->available_until?->isPast() && ! $training->drafts()->where('student_id', $student->id)->exists() && ! ($draftId && $training->attempts()->where('student_id', $student->id)->where('draft_id', $draftId)->exists()), 410, 'Practice is no longer available.');
+        abort_unless($training->prerequisites()->get()->every(fn ($rule) => $student->trainingAttempts()->where('training_id', $rule->prerequisite_training_id)->where('score', '>=', $rule->minimum_score)->whereIn('status', ['passed', 'submitted'])->exists()), 403, 'Complete the prerequisite quiz first.');
+    }
+
+    /** A lesson practice as the student may see it: no correct answers and no explanations. */
+    public function practice(Training $training, int $userId, ?array $snapshot = null): array
+    {
+        return [
+            'id' => $training->id,
+            'type' => $training->type,
+            'duration' => $training->duration_minutes,
+            'allowQuestionNavigation' => $training->allow_question_navigation,
+            'attempts' => $training->attempts()->where('student_id', $userId)->whereNotNull('submitted_at')->latest('submitted_at')->limit(5)->get()->map(fn ($a) => ['id' => $a->id, 'score' => (float) $a->score, 'passed' => $a->status === 'passed', 'submittedAt' => $a->submitted_at->toISOString()]),
+            'title' => $training->title_ar,
+            'titleEn' => $training->title_en,
+            'instructions' => $training->instructions_ar,
+            'instructionsEn' => $training->instructions_en,
+            'passingScore' => (int) ($training->passing_score ?: 70),
+            'policy' => $this->state($training, $userId),
+            'requireAllAnswers' => $training->require_all_answers,
+            'questions' => $this->questions($training, $userId, $snapshot)->map(fn ($question) => [
+                'id' => $question->id,
+                'type' => $question->type,
+                'difficulty' => $question->difficulty,
+                'topic' => $question->topic,
+                'topicAr' => $question->topic_ar,
+                'prompt' => $question->prompt,
+                'promptAr' => $question->prompt_ar,
+                'options' => $question->options,
+                'optionsAr' => $question->options_ar,
+            ])->values(),
+        ];
     }
 
     public function questions(Assessment|Training $exam, int $userId, ?array $snapshot = null): Collection

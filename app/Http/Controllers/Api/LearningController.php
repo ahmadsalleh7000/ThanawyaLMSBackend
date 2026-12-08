@@ -11,9 +11,13 @@ use App\Services\StudentPlanningService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class LearningController extends Controller
 {
+    /** Below the 64 KB of the note column, also in Arabic. */
+    private const MAX_MERGED_NOTE = 30000;
+
     public function __construct(private readonly StudentContentAccessService $access) {}
 
     public function index(Request $request): JsonResponse
@@ -82,6 +86,8 @@ class LearningController extends Controller
         abort_unless($this->access->canAccessLesson($request->user(), $lessonModel), 403, __('An active subscription is required.'));
         $validated = $request->validate([
             'note' => ['sometimes', 'nullable', 'string', 'max:10000'],
+            // The note this edit started from; with it, a change made elsewhere meanwhile is kept too.
+            'note_base' => ['sometimes', 'nullable', 'string', 'max:'.self::MAX_MERGED_NOTE],
             'is_bookmarked' => ['sometimes', 'boolean'],
             'playback_seconds' => ['sometimes', 'integer', 'min:0', 'max:86400'],
             'playback_rate' => ['sometimes', 'numeric', 'in:0.75,1,1.25,1.5,1.75,2'],
@@ -102,12 +108,38 @@ class LearningController extends Controller
             }
             unset($validated[$flag]);
         }
-        $state = $request->user()->lessonWorkspaceStates()->updateOrCreate(
-            ['lesson_id' => $lessonModel->id],
-            $validated,
-        );
+        $checksBase = array_key_exists('note', $validated) && array_key_exists('note_base', $validated);
+        $base = (string) ($validated['note_base'] ?? '');
+        unset($validated['note_base']);
+        $merged = false;
+        $state = DB::transaction(function () use ($request, $lessonModel, $validated, $checksBase, $base, &$merged) {
+            if ($checksBase) {
+                $stored = (string) $request->user()->lessonWorkspaceStates()->where('lesson_id', $lessonModel->id)->lockForUpdate()->value('note');
+                $sent = (string) $validated['note'];
+                $validated['note'] = $this->mergeNote($stored, $sent, $base);
+                $merged = ! in_array($validated['note'], [$stored, $sent], true);
+            }
 
-        return response()->json(['data' => $this->serializeWorkspace($state)]);
+            return $request->user()->lessonWorkspaceStates()->updateOrCreate(['lesson_id' => $lessonModel->id], $validated);
+        });
+
+        return response()->json(['data' => $this->serializeWorkspace($state)] + ($checksBase ? ['noteMerged' => $merged] : []));
+    }
+
+    /** Keeps both texts when the note changed elsewhere. A text that already contains the other is enough. */
+    private function mergeNote(string $stored, string $sent, string $base): string
+    {
+        if ($stored === $base || str_contains($sent, $stored)) {
+            return $sent;
+        }
+        // Also true when the phone repeats a request whose answer it never received.
+        if (str_contains($stored, $sent)) {
+            return $stored;
+        }
+        $note = $stored."\n\n--- ".__('Edited offline on phone (:date)', ['date' => now()->toDateString()])." ---\n".$sent;
+        abort_if(mb_strlen($note) > self::MAX_MERGED_NOTE, 422, __('This note is too long to combine with the version saved elsewhere.'));
+
+        return $note;
     }
 
     public function summary(Request $request): JsonResponse

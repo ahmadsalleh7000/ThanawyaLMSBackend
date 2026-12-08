@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[Fillable(['id', 'source_course_id', 'title', 'title_en', 'summary', 'summary_en', 'description', 'description_en', 'image_url', 'category', 'scope', 'academic_subject_id', 'position', 'grade', 'semester', 'unit', 'track_type', 'level', 'duration_minutes', 'price', 'rating', 'enrolled_count', 'instructor', 'instructor_en', 'instructor_profile_id', 'is_published', 'archived_at'])]
+#[Fillable(['id', 'source_course_id', 'title', 'title_en', 'summary', 'summary_en', 'description', 'description_en', 'image_url', 'category', 'scope', 'academic_subject_id', 'position', 'grade', 'semester', 'unit', 'track_type', 'level', 'duration_minutes', 'price', 'rating', 'enrolled_count', 'instructor', 'instructor_en', 'instructor_profile_id', 'is_published', 'archived_at', 'allow_offline_download'])]
 class Course extends Model
 {
     /** @use HasFactory<CourseFactory> */
@@ -22,9 +22,11 @@ class Course extends Model
 
     protected $keyType = 'string';
 
+    protected $attributes = ['allow_offline_download' => true];
+
     protected function casts(): array
     {
-        return ['scope' => CourseScope::class, 'price' => 'decimal:2', 'rating' => 'decimal:1', 'is_published' => 'boolean', 'archived_at' => 'datetime'];
+        return ['scope' => CourseScope::class, 'price' => 'decimal:2', 'rating' => 'decimal:1', 'is_published' => 'boolean', 'archived_at' => 'datetime', 'allow_offline_download' => 'boolean'];
     }
 
     public function scopeAvailable(Builder $query): Builder

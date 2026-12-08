@@ -18,6 +18,7 @@ use App\Models\LoginEvent;
 use App\Models\ManualPaymentSubmission;
 use App\Models\MediaAsset;
 use App\Models\MediaLibraryItem;
+use App\Models\OfflineAccessGrant;
 use App\Models\Order;
 use App\Models\QuestionBankQuestion;
 use App\Models\QuestionBankQuiz;
@@ -1300,6 +1301,27 @@ class AdminPortalTest extends TestCase
             ->assertOk()
             ->assertSee('تقدم تعليمي منخفض')
             ->assertSee('انخفاض النشاط مؤخراً');
+    }
+
+    public function test_support_case_shows_the_students_offline_downloads(): void
+    {
+        $agent = User::factory()->create(['role' => 'admin', 'admin_role' => 'support_agent']);
+        $student = User::factory()->create(['role' => 'student']);
+        $case = StudentSupportCase::create(['student_id' => $student->id, 'status' => 'open', 'risk_level' => 'high', 'risk_score' => 85, 'risk_signals' => [], 'detected_at' => now()]);
+        $this->actingAs($agent)->get(route('admin.support.show', $case))->assertOk()->assertSee('لم ينزّل الطالب أي دورة.');
+
+        $grant = fn (User $user, string $title, array $data = []) => OfflineAccessGrant::create($data + [
+            'user_id' => $user->id, 'course_id' => Course::factory()->create(['title' => $title])->id,
+            'first_granted_at' => now()->subDays(9), 'confirmed_at' => now(), 'expires_at' => now()->addWeek(),
+        ]);
+        $grant($student, 'دورة مفتوحة');
+        $grant($student, 'دورة مقفلة', ['expires_at' => now()->subDay()]);
+        $grant($student, 'دورة ملغاة', ['revoked_at' => now(), 'revoked_reason' => OfflineAccessGrant::REASON_OFFLINE_DISABLED]);
+        $grant(User::factory()->create(['role' => 'student']), 'دورة طالب آخر');
+
+        $this->get(route('admin.support.show', $case))->assertOk()
+            ->assertSee(['دورة مفتوحة', 'متاح دون اتصال', 'دورة مقفلة', 'مقفل حتى يتصل الهاتف بالإنترنت', 'دورة ملغاة', 'أُوقف التنزيل لهذه الدورة'])
+            ->assertDontSee('دورة طالب آخر');
     }
 
     public function test_parent_escalation_notifies_only_linked_guardians(): void

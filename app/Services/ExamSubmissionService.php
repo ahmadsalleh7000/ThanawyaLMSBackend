@@ -8,6 +8,7 @@ use App\Models\Certificate;
 use App\Models\Lesson;
 use App\Models\Training;
 use App\Models\TrainingAttempt;
+use App\Models\TrainingDraft;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -17,9 +18,10 @@ class ExamSubmissionService
 
     // Both HTTP submissions and the expiry worker take the same (per-student) lock. The draft ID
     // also makes a browser submission safe to repeat after the worker has finished.
-    public function submit(Assessment|Training $exam, int $userId, array $answers = [], ?int $draftId = null, bool $expiredOnly = false): AssessmentAttempt|TrainingAttempt|null
+    // $offlineDraft was filled in on a phone and is not stored, so an online draft stays as it is.
+    public function submit(Assessment|Training $exam, int $userId, array $answers = [], ?int $draftId = null, bool $expiredOnly = false, ?TrainingDraft $offlineDraft = null): AssessmentAttempt|TrainingAttempt|null
     {
-        return DB::transaction(function () use ($exam, $userId, $answers, $draftId, $expiredOnly) {
+        return DB::transaction(function () use ($exam, $userId, $answers, $draftId, $expiredOnly, $offlineDraft) {
             // Per student, not per exam: locking the exam row made every student in the exam wait in line.
             User::whereKey($userId)->lockForUpdate()->firstOrFail();
             $exam = $exam->newQuery()->whereKey($exam->id)->firstOrFail();
@@ -28,7 +30,7 @@ class ExamSubmissionService
             if ($draftId && $previous = $exam->attempts()->where($owner, $userId)->where('draft_id', $draftId)->first()) {
                 return $expiredOnly ? null : $previous;
             }
-            $draft = $exam->drafts()->where($owner, $userId)->when($draftId, fn ($q) => $q->whereKey($draftId))->first();
+            $draft = $offlineDraft ?? $exam->drafts()->where($owner, $userId)->when($draftId, fn ($q) => $q->whereKey($draftId))->first();
             $expired = $draft?->expires_at && $draft->expires_at->lte(now());
             if ($expiredOnly && ! $expired) {
                 return null;

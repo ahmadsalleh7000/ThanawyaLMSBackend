@@ -35,7 +35,7 @@ class LessonResource extends JsonResource
             return $metadata;
         }
         $assets = $canAccessContent && $this->relationLoaded('mediaAssets')
-            ? $this->mediaAssets->filter(fn ($asset) => $asset->status === 'published' && ! $asset->available_from?->isFuture() && ! $asset->available_until?->isPast() && (! $asset->libraryItem || ($asset->libraryItem->processing_status === 'ready' && ! $asset->libraryItem->archived_at)))
+            ? $this->mediaAssets->filter(fn ($asset) => $asset->isAvailable())
             : collect();
 
         $pdfAsset = $canAccessContent && $this->content_pdf_media_id

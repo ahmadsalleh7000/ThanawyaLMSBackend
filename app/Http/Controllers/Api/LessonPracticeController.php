@@ -104,42 +104,13 @@ class LessonPracticeController extends Controller
 
     private function ensureTraining(Training $training, Lesson $lesson, User $student, ?int $draftId = null): void
     {
-        abort_unless($training->trainable_type === Lesson::class && (int) $training->trainable_id === (int) $lesson->id, 404);
-        abort_unless($training->status === 'published', 404);
-        abort_if($training->available_from?->isFuture(), 403, 'Practice is not available yet.');
-        abort_if($training->available_until?->isPast() && ! $training->drafts()->where('student_id', $student->id)->exists() && ! ($draftId && $training->attempts()->where('student_id', $student->id)->where('draft_id', $draftId)->exists()), 410, 'Practice is no longer available.');
-        abort_unless($training->prerequisites()->get()->every(fn ($rule) => $student->trainingAttempts()->where('training_id', $rule->prerequisite_training_id)->where('score', '>=', $rule->minimum_score)->whereIn('status', ['passed', 'submitted'])->exists()), 403, 'Complete the prerequisite quiz first.');
+        $this->delivery->ensurePracticeOpen($training, $lesson, $student, $draftId);
     }
 
     private function practicePayload(Training $training, int $userId): array
     {
         $draft = $training->drafts()->where('student_id', $userId)->first();
 
-        return [
-            'id' => $training->id,
-            'type' => $training->type,
-            'duration' => $training->duration_minutes,
-            'allowQuestionNavigation' => $training->allow_question_navigation,
-            'draft' => $draft ? $this->draftPayload($draft) : null,
-            'attempts' => $training->attempts()->where('student_id', $userId)->whereNotNull('submitted_at')->latest('submitted_at')->limit(5)->get()->map(fn ($a) => ['id' => $a->id, 'score' => (float) $a->score, 'passed' => $a->status === 'passed', 'submittedAt' => $a->submitted_at->toISOString()]),
-            'title' => $training->title_ar,
-            'titleEn' => $training->title_en,
-            'instructions' => $training->instructions_ar,
-            'instructionsEn' => $training->instructions_en,
-            'passingScore' => (int) ($training->passing_score ?: 70),
-            'policy' => $this->delivery->state($training, $userId),
-            'requireAllAnswers' => $training->require_all_answers,
-            'questions' => $this->delivery->questions($training, $userId, $draft?->question_snapshot)->map(fn ($question) => [
-                'id' => $question->id,
-                'type' => $question->type,
-                'difficulty' => $question->difficulty,
-                'topic' => $question->topic,
-                'topicAr' => $question->topic_ar,
-                'prompt' => $question->prompt,
-                'promptAr' => $question->prompt_ar,
-                'options' => $question->options,
-                'optionsAr' => $question->options_ar,
-            ])->values(),
-        ];
+        return $this->delivery->practice($training, $userId, $draft?->question_snapshot) + ['draft' => $draft ? $this->draftPayload($draft) : null];
     }
 }

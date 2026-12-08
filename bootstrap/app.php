@@ -18,6 +18,8 @@ use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -83,6 +85,27 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             return response('The uploaded file is larger than the server request limit.', 413);
+        });
+        // Controllers abort with English text; lang/ar.json localizes it here,
+        // so every API client (web and mobile) gets Arabic when it asks for it.
+        $exceptions->render(function (HttpExceptionInterface $exception, Request $request) {
+            $message = $exception->getMessage();
+            if (! $request->is('api/*') || $message === '' || __($message) === $message) {
+                return null;
+            }
+
+            return response()->json(['message' => __($message)], $exception->getStatusCode(), $exception->getHeaders());
+        });
+        $exceptions->render(function (ValidationException $exception, Request $request) {
+            if (! $request->is('api/*')) {
+                return null;
+            }
+            $errors = array_map(fn (array $messages) => array_map(fn ($text) => __($text), $messages), $exception->errors());
+            if ($errors === $exception->errors()) {
+                return null;
+            }
+
+            return response()->json(['message' => collect($errors)->flatten()->first(), 'errors' => $errors], $exception->status);
         });
         $exceptions->render(function (QueryException $exception, Request $request) {
             if ($request->is('api/*')) {

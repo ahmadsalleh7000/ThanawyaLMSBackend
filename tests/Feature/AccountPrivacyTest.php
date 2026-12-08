@@ -7,6 +7,9 @@ use App\Models\Course;
 use App\Models\GuardianInvitation;
 use App\Models\Invoice;
 use App\Models\ManualPaymentSubmission;
+use App\Models\OfflineAccessGrant;
+use App\Models\OfflineDownloadSession;
+use App\Models\OfflinePracticePackage;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -83,6 +86,10 @@ class AccountPrivacyTest extends TestCase
         DB::table('lesson_feedback')->insert(['lesson_id' => $lesson->id, 'user_id' => $student->id, 'rating' => 4, 'comment' => 'Personal note']);
         DB::table('lesson_comments')->insert(['lesson_id' => $lesson->id, 'user_id' => $student->id, 'content' => 'My phone is 0100']);
         DB::table('login_events')->insert(['user_id' => $student->id, 'email' => $student->email, 'successful' => true, 'ip_address' => '203.0.113.7', 'occurred_at' => now()]);
+        $training = $lesson->trainings()->create(['title_ar' => 'تدريب', 'title_en' => 'Quiz', 'type' => 'quiz', 'position' => 1, 'status' => 'published']);
+        OfflinePracticePackage::create(['training_id' => $training->id, 'student_id' => $student->id, 'question_snapshot' => []]);
+        OfflineDownloadSession::create(['user_id' => $student->id, 'lesson_id' => $lesson->id, 'content_version' => 'v1', 'reason' => 'new', 'counted' => true]);
+        OfflineAccessGrant::create(['user_id' => $student->id, 'course_id' => $course->id, 'first_granted_at' => now(), 'confirmed_at' => now(), 'expires_at' => now()->addWeek()]);
         $deletion = AccountDeletionRequest::create(['user_id' => $student->id, 'status' => 'pending', 'reason' => 'Delete my account', 'scheduled_for' => now()->subMinute(), 'policy_version' => config('privacy.policy_version')]);
         $admin = User::factory()->create(['role' => 'admin', 'admin_role' => 'super_admin']);
 
@@ -107,6 +114,9 @@ class AccountPrivacyTest extends TestCase
         Storage::disk('local')->assertMissing('assignment-submissions/privacy.pdf');
         $this->assertDatabaseMissing('assignment_submissions', ['user_id' => $student->id]);
         $this->assertDatabaseMissing('lesson_feedback', ['user_id' => $student->id]);
+        foreach (['offline_practice_packages', 'offline_download_sessions', 'offline_access_grants'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
         $this->assertDatabaseMissing('login_events', ['user_id' => $student->id]);
         $this->assertDatabaseMissing('lesson_comments', ['content' => 'My phone is 0100']);
 

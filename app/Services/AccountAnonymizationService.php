@@ -48,6 +48,9 @@ class AccountAnonymizationService
             DB::table('assignment_submissions')->where('user_id', $user->id)->delete();
             DB::table('lesson_feedback')->where('user_id', $user->id)->delete();
             DB::table('training_drafts')->where('student_id', $user->id)->delete();
+            DB::table('offline_practice_packages')->where('student_id', $user->id)->delete();
+            DB::table('offline_download_sessions')->where('user_id', $user->id)->delete();
+            DB::table('offline_access_grants')->where('user_id', $user->id)->delete();
             DB::table('training_attempts')->where('student_id', $user->id)->delete();
             DB::table('live_session_attendances')->where('student_id', $user->id)->delete();
             DB::table('cohort_members')->where('student_id', $user->id)->delete();
